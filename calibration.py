@@ -59,14 +59,14 @@ class TableProfile:
     def __post_init__(self):
         for v in (self.right, self.forward):
             if len(v) != 2 or not 4 <= math.hypot(*v) <= 30:
-                raise ValueError("Удобный наклон должен быть в пределах 4–30°.")
+                raise ValueError("Choose a comfortable tilt between 4° and 30°.")
         if abs(self.det) < 0.6 * math.hypot(*self.right) * math.hypot(*self.forward):
-            raise ValueError("Направления близки. Наклони к экрану поперёк первого наклона.")
+            raise ValueError("The two directions are too close. Tilt toward the screen at a right angle to your first tilt.")
         if not (0.5 <= self.dead <= 3 and 1 <= self.twist_dead <= 15
                 and self.twist_dead + 4 <= self.twist_full <= 300
                 and self.clockwise_sign in (-1, 1) and 1 <= self.curve <= 2.5
                 and .25 <= self.zoom_gain <= 1):
-            raise ValueError("Показания выходят за диапазон калибровки.")
+            raise ValueError("The readings are outside the calibration range.")
 
     @property
     def det(self):
@@ -109,7 +109,7 @@ def load_profile():
     except FileNotFoundError:
         return None
     except (OSError, ValueError, TypeError, OverflowError) as error:
-        print(f"Стандартный отклик: профиль не прочитан ({error}).", flush=True)
+        print(f"Using default settings because the profile could not be read ({error}).", flush=True)
         return None
 
 
@@ -131,13 +131,13 @@ def save_profile(profile):
 
 class CalibrationWindow:
     steps = [
-        ("Покой", "Положи шайбу в удобное положение для левой руки. Метка может смотреть на 45° вправо."),
-        ("Наклон вправо", "Подними левый край шайбы. Правый край опускается. Удерживай этот наклон."),
-        ("Наклон к экрану", "Подними ближний к себе край. Дальний край опускается к экрану. Удерживай."),
-        ("Поворот по часовой", "Начни запись правой рукой и плавно поверни шайбу по часовой за секунду."),
+        ("Rest", "Rest the puck in your usual left-hand grip. The mark can point 45° to the right."),
+        ("Tilt right", "Lift the left edge so the right edge dips. Hold the tilt."),
+        ("Tilt toward the screen", "Lift the edge closest to you so the far edge tilts toward the screen. Hold it there."),
+        ("Twist clockwise", "Start recording with your right hand. Turn the puck smoothly clockwise over one second."),
     ]
     targets = [(0.48, 0, 0), (0, -0.5, 0), (-0.4, -0.35, 0), (0, 0, .32), (.35, 0, -.26)]
-    tasks = ["Наклон вправо", "Наклон к экрану", "Наклон по диагонали", "Приближение поворотом", "Наклон вправо и отдаление"]
+    tasks = ["Tilt right", "Tilt toward the screen", "Tilt diagonally", "Twist to zoom in", "Tilt right and zoom out"]
 
     def __init__(self):
         import tkinter as tk
@@ -146,7 +146,7 @@ class CalibrationWindow:
             self.root = tk.Tk()
         except tk.TclError as error:
             raise RuntimeError(str(error)) from error
-        self.root.title("TrikiCAD · Калибровка")
+        self.root.title("TrikiCAD · Calibration")
         self.root.configure(bg="#f5f4ed")
         self.root.resizable(False, False)
         self.closed = False
@@ -176,29 +176,29 @@ class CalibrationWindow:
         self.info = label(13, "#1c5650")
         self.options = ttk.Frame(frame)
         self.options.pack(fill="x")
-        ttk.Label(self.options, text="Мелкие наклоны").grid(row=0, column=0, sticky="w")
+        ttk.Label(self.options, text="Small tilts").grid(row=0, column=0, sticky="w")
         self.curve = tk.DoubleVar(value=1.65)
         for column, (label_text, value) in enumerate(
-                [("Быстрее", 1.2), ("Средне", 1.65), ("Мягче", 2.2)], 1):
+                [("Faster", 1.2), ("Medium", 1.65), ("Softer", 2.2)], 1):
             ttk.Radiobutton(self.options, text=label_text, variable=self.curve,
                             value=value).grid(row=0, column=column, sticky="w")
-        ttk.Label(self.options, text="Скорость зума").grid(row=1, column=0, sticky="w")
+        ttk.Label(self.options, text="Zoom speed").grid(row=1, column=0, sticky="w")
         self.zoom_gain = tk.DoubleVar(value=.55)
         for column, (label_text, value) in enumerate(
-                [("Медленно", .28), ("Средне", .55), ("Быстро", .85)], 1):
+                [("Slow", .28), ("Medium", .55), ("Fast", .85)], 1):
             ttk.Radiobutton(self.options, text=label_text, variable=self.zoom_gain,
                             value=value).grid(row=1, column=column, sticky="w")
-        ttk.Button(self.options, text="↕ Поменять вверх / вниз", command=self.reverse_forward).grid(row=2, column=0)
-        ttk.Button(self.options, text="↔ Поменять лево / право", command=self.reverse_right).grid(row=2, column=1)
-        ttk.Button(self.options, text="Сбросить шкалу", command=self.reset_zoom).grid(row=2, column=2, columnspan=2)
+        ttk.Button(self.options, text="↕ Reverse vertical", command=self.reverse_forward).grid(row=2, column=0)
+        ttk.Button(self.options, text="↔ Reverse horizontal", command=self.reverse_right).grid(row=2, column=1)
+        ttk.Button(self.options, text="Reset zoom scale", command=self.reset_zoom).grid(row=2, column=2, columnspan=2)
         self.options.pack_forget()
         row = ttk.Frame(frame)
         row.pack(fill="x", pady=(8, 0))
-        self.action = ttk.Button(row, text="Записать 1 секунду", command=self.start)
+        self.action = ttk.Button(row, text="Record one second", command=self.start)
         self.action.pack(side="left")
-        self.restart = ttk.Button(row, text="Начать заново", command=self.reset)
+        self.restart = ttk.Button(row, text="Start over", command=self.reset)
         self.restart.pack(side="left", padx=8)
-        ttk.Button(row, text="Закрыть без сохранения", command=self.close).pack(side="right")
+        ttk.Button(row, text="Close without saving", command=self.close).pack(side="right")
         self.refresh_text()
         self.root.lift()
         self.root.focus_force()
@@ -222,11 +222,11 @@ class CalibrationWindow:
     def refresh_text(self):
         if self.profile:
             done = self.target == len(self.targets)
-            self.title.config(text="Проверка завершена" if done else self.tasks[self.target])
-            self.prompt.config(text="Можно сохранить отклик или повторить калибровку." if done else
-                               ("Крути небольшими движениями. Остановись у жёлтой зоны."
+            self.title.config(text="Practice complete" if done else self.tasks[self.target])
+            self.prompt.config(text="Save your settings or repeat calibration." if done else
+                               ("Turn in small increments. Stop at the yellow zone."
                                 if self.targets[self.target][2] else
-                                "Наклони шайбу к жёлтой точке, чтобы проверить направление."))
+                                "Tilt the puck toward the yellow target to check the direction."))
         else:
             title, prompt = self.steps[self.step]
             self.title.config(text=f"{self.step+1} / 4    {title}")
@@ -239,15 +239,15 @@ class CalibrationWindow:
                 self.profile.zoom_gain = self.zoom_gain.get()
                 save_profile(self.profile)
             except OSError as error:
-                self.info.config(text=f"Не удалось сохранить: {error}")
+                self.info.config(text=f"Could not save settings: {error}")
                 return
             self.applied = self.profile
-            print(f"Калибровка сохранена, мишени {self.target}/{len(self.targets)}: {asdict(self.profile)}", flush=True)
+            print(f"Calibration saved. Targets reached: {self.target}/{len(self.targets)}. Profile: {asdict(self.profile)}", flush=True)
             self.close()
         elif self.connected:
             self.samples = []
             self.end = self.now + 1.0
-            self.info.config(text="Идёт запись…")
+            self.info.config(text="Recording…")
             self.action.config(state="disabled")
 
     def reset(self):
@@ -256,25 +256,25 @@ class CalibrationWindow:
         self.profile = self.end = self.dwell = None
         self.options.pack_forget()
         self.reset_zoom()
-        self.action.config(text="Записать 1 секунду")
-        self.info.config(text="Начни с покоя.")
+        self.action.config(text="Record one second")
+        self.info.config(text="Start with the puck at rest.")
         self.refresh_text()
 
     def finish_capture(self):
         if len(self.samples) < 12:
-            raise ValueError("Недостаточно данных. Повтори запись.")
+            raise ValueError("Too few samples. Record again.")
         xs, ys, rates = zip(*self.samples)
         x, y = statistics.median(xs), statistics.median(ys)
         if self.step == 0:
             rest = quantile([math.hypot(i,j) for i,j in zip(xs,ys)], .95)
             noise = quantile([abs(r) for r in rates], .95)
             if rest > 2.5 or noise > 8:
-                raise ValueError("Положи шайбу ровно и повтори запись покоя.")
+                raise ValueError("Lay the puck flat and repeat the resting measurement.")
             value = max(.7, rest+.5), max(2, noise+1.5)
         elif self.step in (1, 2):
             spread = quantile([math.hypot(i-x,j-y) for i,j in zip(xs,ys)], .85)
             if spread > 2 or not 4 <= math.hypot(x,y) <= 30:
-                raise ValueError("Удержи комфортный наклон 4–30° и повтори запись.")
+                raise ValueError("Hold a comfortable tilt between 4° and 30° and record again.")
             value = x, y
             if self.step == 2:
                 TableProfile(self.captures[1], value, *self.captures[0], 60, 1)
@@ -282,22 +282,22 @@ class CalibrationWindow:
             dead, twist_dead = self.captures[0]
             moving = [r for r in rates if abs(r) > twist_dead + 4]
             if len(moving) < len(rates)*.2:
-                raise ValueError("Сделай поворот во время записи.")
+                raise ValueError("Turn the puck while recording.")
             sign = 1 if statistics.median(moving) > 0 else -1
             if sum(r*sign > 0 for r in moving) < .85*len(moving):
-                raise ValueError("Поворачивай только по часовой во время записи.")
+                raise ValueError("Keep turning clockwise throughout the recording.")
             full = min(300, max(35, quantile([abs(r) for r in moving], .85)))
             self.profile = TableProfile(self.captures[1], self.captures[2], dead, twist_dead, full, sign)
             self.options.pack(fill="x", after=self.info)
             self.reset_zoom()
-            self.action.config(text="Применить профиль")
-            self.info.config(text="Мягче — медленнее в начале наклона. Зум настраивается отдельно.")
+            self.action.config(text="Apply profile")
+            self.info.config(text="Softer reduces the response to small tilts. Zoom speed is set separately.")
             self.refresh_text()
             return
-        print(f"Калибровка: {self.steps[self.step][0]} — {value}", flush=True)
+        print(f"Calibration: {self.steps[self.step][0]} — {value}", flush=True)
         self.captures.append(value)
         self.step += 1
-        self.info.config(text="Записано. Подготовь следующий жест.")
+        self.info.config(text="Recorded. Prepare for the next gesture.")
         self.refresh_text()
 
     def draw(self, u, v, z):
@@ -309,8 +309,8 @@ class CalibrationWindow:
             c.create_oval(cx-r,cy-r,cx+r,cy+r,outline="#436365")
         c.create_line(cx-radius,cy,cx+radius,cy,fill="#436365")
         c.create_line(cx,cy-radius,cx,cy+radius,fill="#436365")
-        c.create_text(46,27,text="НАКЛОН",fill="#b1ccbf")
-        c.create_text(520,27,text="ЗУМ",fill="#b1ccbf")
+        c.create_text(46,27,text="TILT",fill="#b1ccbf")
+        c.create_text(520,27,text="ZOOM",fill="#b1ccbf")
         c.create_line(520,62,520,228,fill="#527273",width=5)
         c.create_line(505,145,535,145,fill="#759191")
         c.create_text(550,62,text="+",fill="#cdddd6")
@@ -327,24 +327,24 @@ class CalibrationWindow:
             c.create_oval(x-6,y-6,x+6,y+6,fill="#78edcc",outline="")
             c.create_oval(514,139-83*z,526,151-83*z,fill="#78edcc",outline="")
         else:
-            c.create_text(cx,cy,text="Жду Triki в рабочем положении",fill="#f4f4e9",font=("Helvetica Neue",15))
+            c.create_text(cx,cy,text="Waiting for Triki in its working position",fill="#f4f4e9",font=("Helvetica Neue",15))
 
     def tick(self, angles, rate, stamp, now):
         elapsed = min(.05, now-self.last_tick) if self.last_tick is not None else 0
         self.last_tick = self.now = now
         live = angles is not None
         if live != self.connected:
-            print("Калибровка: получаю движения Triki." if live else "Калибровка: жду рабочее положение Triki.", flush=True)
+            print("Calibration is receiving motion data." if live else "Calibration is waiting for Triki in its working position.", flush=True)
         self.connected = live
         if not self.connected:
             self.dwell = None
             if self.end is not None:
                 self.end = None
-                self.info.config(text="Запись прервана. Верни шайбу в рабочее положение.")
+                self.info.config(text="Recording interrupted. Return the puck to its working position.")
         if self.end is not None and self.connected:
             if self.last_packet is not None and stamp - self.last_packet > .25:
                 self.end = None
-                self.info.config(text="Данные прервались. Повтори запись.")
+                self.info.config(text="Sensor data interrupted. Record again.")
             elif stamp != self.last_packet:
                 self.samples.append((*angles, rate))
             if self.end is not None and now >= self.end:
@@ -366,8 +366,8 @@ class CalibrationWindow:
             if self.target < len(self.targets):
                 tx,ty,tz = self.targets[self.target]
                 if now >= self.next_log:
-                    print(f"Мишень {self.target+1}/5 {self.tasks[self.target]}: цель ({tx:.2f}, {ty:.2f}, {tz:.2f}), "
-                          f"отклик ({u:.2f}, {v:.2f}, {z:.2f})", flush=True)
+                    print(f"Target {self.target+1}/5 {self.tasks[self.target]}: goal ({tx:.2f}, {ty:.2f}, {tz:.2f}), "
+                          f"response ({u:.2f}, {v:.2f}, {z:.2f})", flush=True)
                     self.next_log = now + 2.0
                 hit = math.hypot(u-tx,v-ty) <= .11 and (not tz or abs(z-tz) <= .10 and abs(zoom_rate) < .06)
                 if hit and self.dwell is None:
@@ -375,7 +375,7 @@ class CalibrationWindow:
                 elif hit and now-self.dwell >= .2:
                     self.target += 1
                     self.reset_zoom()
-                    print(f"Калибровка: попадание {self.target}/{len(self.targets)}",flush=True)
+                    print(f"Calibration: reached target {self.target}/{len(self.targets)}",flush=True)
                     self.refresh_text()
                 elif not hit:
                     self.dwell = None

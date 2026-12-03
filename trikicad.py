@@ -30,7 +30,7 @@ FRAME_HEADER = re.compile(rb"\x22[\x00\x01]")
 
 def option_key_reader():
     if sys.platform != "darwin":
-        raise RuntimeError("Зум через Option требует macOS.")
+        raise RuntimeError("Option-key zoom requires macOS.")
 
     import ctypes
 
@@ -258,7 +258,7 @@ class FlipPan:
                 self.rest_sample = None
                 self.inverted_since = None
                 self.returning = self.pending = False
-                print("Новая сторона на столе — нейтраль восстановлена.", flush=True)
+                print("Neutral restored with the other face resting on the desk.", flush=True)
                 return True
         else:
             self.rest_sample = None
@@ -369,7 +369,7 @@ class SolidCraft:
             if self.panning:
                 writer.write(message(t="mode", mode="pan", on=True))
             self.clients.add(writer)
-            print("SolidCraft подключён.", flush=True)
+            print("SolidCraft connected.", flush=True)
             while await reader.read(4096):
                 pass
         except (OSError, ValueError, TimeoutError):
@@ -382,7 +382,7 @@ class SolidCraft:
         if active != self.panning:
             self.panning = active
             self.send(message(t="mode", mode="pan", on=active))
-            print("На столе — " + ("сдвиг." if active else "орбита."), flush=True)
+            print("Tabletop mode: " + ("pan." if active else "orbit."), flush=True)
 
     def navigate(self, dx, dy, steps):
         if dx or dy:
@@ -534,7 +534,7 @@ async def scan_and_stream(tilt, name_filter, stop):
     needle = name_filter.casefold()
     needs_service = platform.mac_ver()[0].split(".")[:2] in (["12", "0"], ["12", "1"], ["12", "2"])
     while not stop.is_set():
-        print("Ищу Triki по Bluetooth…", flush=True)
+        print("Looking for Triki over Bluetooth…", flush=True)
         try:
             device = await BleakScanner.find_device_by_filter(
                 lambda device, adv: any(
@@ -557,7 +557,7 @@ async def scan_and_stream(tilt, name_filter, stop):
                     now = loop.time()
                     for frame in imu_frames(buffer, data):
                         if last_packet is None:
-                            print("Данные датчиков поступают. Держи Triki горизонтально и неподвижно около секунды.",
+                            print("Receiving sensor data. Hold Triki level and still for about one second.",
                                   flush=True)
                         last_packet = now
                         tilt.update(frame, now)
@@ -566,27 +566,27 @@ async def scan_and_stream(tilt, name_filter, stop):
                     await client.start_notify(TX, on_packet)
                     await client.write_gatt_char(RX, START, response=True)
                     if last_packet is None:
-                        print("Triki подключён. Жду данные датчиков…", flush=True)
+                        print("Triki connected. Waiting for sensor data…", flush=True)
                     while not stop.is_set() and not disconnected.is_set():
                         try:
                             await asyncio.wait_for(disconnected.wait(), 5)
                         except TimeoutError:
                             if last_packet is None:
                                 if notification_count:
-                                    print(f"Получено уведомлений BLE: {notification_count}. Кадры датчиков не распознаны.",
+                                    print(f"Received {notification_count} BLE notifications without a recognized sensor frame.",
                                           flush=True)
                                 else:
-                                    print("Triki не прислал уведомлений BLE после команды запуска датчиков.", flush=True)
+                                    print("Triki sent no BLE notifications after the sensor start command.", flush=True)
                                 break
                             if loop.time() - last_packet >= 5:
-                                print("Поток данных датчиков остановился.", flush=True)
+                                print("The sensor stream stopped.", flush=True)
                                 break
                     if not stop.is_set():
                         if disconnected.is_set():
-                            print("Соединение Bluetooth разорвано.", flush=True)
-                        print("Переподключаю Triki.", flush=True)
+                            print("Bluetooth disconnected.", flush=True)
+                        print("Reconnecting to Triki.", flush=True)
             else:
-                print("Triki не найден. Закрой веб-контроллер и поднеси Triki к Mac.", flush=True)
+                print("Triki not found. Close the web controller and move Triki closer to your Mac.", flush=True)
         except (BleakError, OSError, TimeoutError) as error:
             print(f"Bluetooth: {error}", flush=True)
         finally:
@@ -615,14 +615,14 @@ async def run(args):
     def open_calibration():
         nonlocal calibration
         if gesture != "twist" or args.demo:
-            print("Для калибровки выбери настольный режим с настоящим Triki.", flush=True)
+            print("Select tabletop twist mode with a connected Triki to calibrate.", flush=True)
             return
         if calibration is None:
             try:
                 calibration = CalibrationWindow()
-                print("Калибровка открыта. Управление камерой приостановлено.", flush=True)
+                print("Calibration opened. Camera control paused.", flush=True)
             except (ImportError, RuntimeError) as error:
-                print(f"Окно калибровки недоступно: {error}", flush=True)
+                print(f"Could not open calibration: {error}", flush=True)
 
     gesture = args.zoom_control
     edge = EdgeGesture()
@@ -644,16 +644,16 @@ async def run(args):
             if key == "r":
                 alignment = None
                 switch_pending = True
-                print("Выравнивание отменено. Верни шайбу в нейтраль.", flush=True)
+                print("Alignment cancelled. Return the puck to neutral.", flush=True)
             return
         if key == "r" and calibration is None and gesture == "twist" and not args.demo:
             if profile is None:
-                print("Сначала запиши исходный профиль в калибровке C + Enter.", flush=True)
+                print("Press C then Enter to record a profile first.", flush=True)
                 return
             alignment = MountAlignment()
             alignment_until = loop.time() + 15
             fit_due = None
-            print("Возьми шайбу как удобно (метка может смотреть вправо на 45°). Наклони к экрану, подняв ближний к себе край, и удержи секунду. R — отмена.", flush=True)
+            print("Use your usual grip. Lift the near edge and hold the tilt toward the screen for one second. R then Enter cancels.", flush=True)
             return
         if key == "c":
             open_calibration()
@@ -662,7 +662,7 @@ async def run(args):
             return
         if line.strip().lower() == "f" and isinstance(output, SolidCraft):
             fit_due = loop.time() + 3.0
-            print("Переключись в окно модели. Через 3 секунды SolidCraft впишет модель в кадр.", flush=True)
+            print("Switch to the model window. SolidCraft will fit the model in three seconds.", flush=True)
             return
         selected = {"1": "twist", "2": "edge"}.get(line.strip())
         if selected and selected != gesture:
@@ -670,8 +670,8 @@ async def run(args):
             edge = EdgeGesture()
             switch_pending = True
             tilt.gyro_deadzone = args.gyro_deadzone or (8.0 if gesture == "twist" else 2.0)
-            label = "плашмя" if gesture == "twist" else "на ребре"
-            print(f"Зум {label}. Положи шайбу ровно и останови её.", flush=True)
+            label = "tabletop twist" if gesture == "twist" else "on-edge wrist"
+            print(f"Using {label} zoom. Rest the puck flat and still.", flush=True)
 
     uses_option = args.zoom_control == "option"
     read_option = option_key_reader() if uses_option and not args.demo else None
@@ -681,15 +681,15 @@ async def run(args):
     if args.profile == "solidcraft":
         output = SolidCraft()
         server = await asyncio.start_server(output.accept, "127.0.0.1", args.port, limit=4096)
-        print(f"SolidCraft → Navigate with a device app on this computer → порт {args.port}", flush=True)
+        print(f"SolidCraft → Navigate with a device app on this computer → port {args.port}", flush=True)
     elif args.profile == "sculptforge":
         if sys.platform != "darwin":
-            raise RuntimeError("Режим SculptForge требует macOS.")
+            raise RuntimeError("SculptForge mode requires macOS.")
         output = SculptForge()
         if not output.q.CGPreflightPostEventAccess():
-            raise RuntimeError("Разреши Terminal в System Settings → Privacy & Security → Accessibility, затем запусти снова.")
-        print("Открой окно SculptForge и наведи курсор в середину 3D-вида. "
-              "После переключения сначала удержи Triki в нейтрали.", flush=True)
+            raise RuntimeError("Allow Terminal in System Settings → Privacy & Security → Accessibility, then run again.")
+        print("Open SculptForge and place the pointer in the middle of the viewport. "
+              "Hold Triki in neutral after switching windows.", flush=True)
 
     try:
         if not args.demo:
@@ -702,23 +702,23 @@ async def run(args):
         if gesture in ("twist", "edge") and sys.stdin.isatty():
             loop.add_reader(sys.stdin, select_gesture)
             listening = True
-            print("В этом Terminal введи 1 + Enter для зума плашмя или 2 + Enter для зума на ребре.", flush=True)
+            print("In this terminal, type 1 then Enter for tabletop twist zoom or 2 then Enter for on-edge zoom.", flush=True)
         if args.profile in ("solidcraft", "monitor") and gesture in ("twist", "edge"):
-            print("Для смены орбиты и сдвига переверни Triki, задержи полсекунды и верни в нейтраль.", flush=True)
+            print("To switch between orbit and pan, flip Triki, hold for half a second and return to neutral.", flush=True)
             if args.profile == "solidcraft" and listening:
-                print("F + Enter в терминале — вписать модель в окно.", flush=True)
+                print("F then Enter fits the model in the window.", flush=True)
         if getattr(args, "calibrate", False):
             open_calibration()
         if gesture == "edge":
-            print("На столе — орбита. Для зума поверни шайбу набок и задержи, первый поворот сделай по часовой стрелке. Центр — стоп.", flush=True)
+            print("Tilt on the desk to orbit. For zoom, hold the puck on edge and twist clockwise first. Return to center to stop.", flush=True)
         elif gesture == "twist":
-            print("R + Enter — выровнять стороны после установки. C + Enter — полная калибровка.", flush=True)
-            print("Наклон — орбита. Одновременно крути шайбу по часовой для приближения или против для отдаления.", flush=True)
+            print("R then Enter aligns your grip after assembly. C then Enter opens full calibration.", flush=True)
+            print("Tilt to orbit. Twist clockwise to zoom in or counterclockwise to zoom out, even while tilted.", flush=True)
             if args.profile in ("monitor", "solidcraft"):
-                print("Клик — сдвиг или орбита. Удержи кнопку секунду и отпусти — вписать модель.", flush=True)
+                print("Click to switch between pan and orbit. Hold the button for a second and release to fit the model.", flush=True)
         elif uses_option:
-            print("Для зума удерживай Option на клавиатуре.", flush=True)
-        print("Остановка — Ctrl+C в этом окне.", flush=True)
+            print("Hold Option to zoom.", flush=True)
+        print("Press Ctrl+C in this window to stop.", flush=True)
         while not stop.is_set():
             if bluetooth is not None and bluetooth.done():
                 await bluetooth
@@ -739,16 +739,16 @@ async def run(args):
                 direction = alignment.observe(angles, rate, tilt.last)
                 if direction is not None or now >= alignment_until:
                     if direction is None:
-                        print("Устойчивого наклона не было. Повтори R + Enter.", flush=True)
+                        print("No steady tilt detected. Try R then Enter again.", flush=True)
                     else:
                         updated = profile.aligned_forward(direction)
                         try:
                             save_profile(updated)
                         except OSError as error:
-                            print(f"Не удалось сохранить направление: {error}", flush=True)
+                            print(f"Could not save the alignment: {error}", flush=True)
                         else:
                             profile = updated
-                            print("Направление к экрану сохранено. Верни шайбу на стол.", flush=True)
+                            print("Forward direction saved. Rest the puck on the desk.", flush=True)
                     alignment = None
                     switch_pending = True
                 await asyncio.sleep(PERIOD)
@@ -760,7 +760,7 @@ async def run(args):
                         profile = calibration.applied
                     calibration = None
                     switch_pending = True
-                    print("Камера активна. Верни шайбу в нейтраль.", flush=True)
+                    print("Camera control resumed. Return the puck to neutral.", flush=True)
                 await asyncio.sleep(PERIOD)
                 continue
             pose = tilt.side_pose(now) if gesture == "edge" else None
@@ -794,7 +794,7 @@ async def run(args):
                     elif 15 <= phase < 17:
                         rate = 30.0
             elif tilt.basis is not None and not is_ready:
-                print("Нейтраль откалибрована.", flush=True)
+                print("Neutral calibrated.", flush=True)
             is_ready = tilt.basis is not None
             tilt_x, tilt_y = tilt.velocity(angles)
             valid = angles is not None
@@ -820,10 +820,10 @@ async def run(args):
                         if state == "edge":
                             zoom_velocity = tilt.zoom_velocity(-wrist_angle)
                             if not zoom_velocity:
-                                gesture_status = ("ЗУМ НА РЕБРЕ В НЕЙТРАЛИ" if edge.clockwise is not None
-                                                  else "ЦЕНТР — ПЕРВЫЙ ПОВОРОТ ПО ЧАСОВОЙ")
+                                gesture_status = ("ON-EDGE ZOOM AT CENTER" if edge.clockwise is not None
+                                                  else "CENTERED — TWIST CLOCKWISE FIRST")
                         else:
-                            gesture_status = "УДЕРЖИ НА РЕБРЕ" if state == "enter" else "ВЕРНИ НА СТОЛ"
+                            gesture_status = "HOLD ON EDGE" if state == "enter" else "RETURN TO DESK"
                 elif custom is not None and valid:
                     u, v, z = custom.response(angles, rate)
                     vx, vy = u * tilt.speed, v * tilt.speed
@@ -841,7 +841,7 @@ async def run(args):
                             if clicked >= 0.8:
                                 if isinstance(output, SolidCraft):
                                     output.send(message(t="view", name="fit"))
-                                print("Вписать модель в окно.", flush=True)
+                                print("Fit model to window.", flush=True)
                             else:
                                 flip.pan = not flip.pan
                         if button_held or clicked is not None:
@@ -850,18 +850,18 @@ async def run(args):
                         output.set_pan(flip.pan)
                     if holding:
                         vx = vy = zoom_velocity = 0.0
-                        gesture_status = "ВЕРНИ НА СТОЛ" if flip.pending else "ПЕРЕХОД"
+                        gesture_status = "RETURN TO DESK" if flip.pending else "TRANSITION"
                     elif flip.pan and (vx or vy):
-                        gesture_status = "СДВИГ"
+                        gesture_status = "PAN"
                 if switch_pending:
                     vx = vy = zoom_velocity = 0.0
-                    gesture_status = "ВЕРНИ НА СТОЛ"
+                    gesture_status = "RETURN TO DESK"
                 zoom_mode = bool(zoom_velocity)
             else:
                 turn_x, turn_y = tilt.turn_velocity(rate)
                 neutral = not (tilt_x or tilt_y or turn_x or turn_y)
                 if zoom_mode != previous_zoom_mode:
-                    print(f"Режим камеры — {'ЗУМ' if zoom_mode else 'ОРБИТА'}.", flush=True)
+                    print(f"Camera mode: {'ZOOM' if zoom_mode else 'ORBIT'}.", flush=True)
                     wait_for_neutral = True
                     previous_zoom_mode = zoom_mode
                 if button_held and not uses_option:
@@ -885,24 +885,24 @@ async def run(args):
                 if gesture_status:
                     status = gesture_status
                 elif button_held and args.zoom_control == "button":
-                    status = "ПЕРЕКЛЮЧЕНИЕ"
+                    status = "SWITCHING"
                 elif wait_for_neutral:
-                    status = "ВЕРНИ TRIKI В НЕЙТРАЛЬ"
+                    status = "RETURN TRIKI TO NEUTRAL"
                 elif zoom_mode:
-                    status = ("ПРИБЛИЖЕНИЕ" if zoom_velocity > 0 else
-                              "ОТДАЛЕНИЕ" if zoom_velocity < 0 else "ЗУМ В НЕЙТРАЛИ")
+                    status = ("ZOOM IN" if zoom_velocity > 0 else
+                              "ZOOM OUT" if zoom_velocity < 0 else "ZOOM AT CENTER")
                 elif turn_x or turn_y:
-                    status = "ВРАЩЕНИЕ + НАКЛОН" if tilt_x or tilt_y else "ВРАЩЕНИЕ"
+                    status = "ROTATE + TILT" if tilt_x or tilt_y else "ROTATE"
                 else:
-                    status = "НАКЛОН" if tilt_x or tilt_y else "НЕЙТРАЛЬ"
+                    status = "TILT" if tilt_x or tilt_y else "NEUTRAL"
                 if gesture == "twist" and zoom_velocity and (vx or vy):
-                    action = "СДВИГ" if flip.pan else "ОРБИТА"
-                    status = action + (" + ПРИБЛИЖЕНИЕ" if zoom_velocity > 0 else " + ОТДАЛЕНИЕ")
+                    action = "PAN" if flip.pan else "ORBIT"
+                    status = action + (" + ZOOM IN" if zoom_velocity > 0 else " + ZOOM OUT")
                 if status != last_status or now >= next_status:
                     x, y = pose if gesture == "edge" else angles
                     print(f"X {x:+5.1f}°  Y {y:+5.1f}°  "
-                          f"Поворот {rate:+6.1f}°/с  "
-                          f"Кнопка {'нажата' if button_held else 'отпущена'}  {status}", flush=True)
+                          f"Twist {rate:+6.1f}°/s  "
+                          f"Button {'pressed' if button_held else 'released'}  {status}", flush=True)
                     last_status = status
                     next_status = now + 0.35
             else:

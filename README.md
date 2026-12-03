@@ -4,7 +4,7 @@ Use a Triki Bluetooth motion tracker as a left-hand CAD controller on macOS. Til
 
 ![Two views of the left-hand enclosure](hardware/Triki-Desk.png)
 
-[Руководство на русском](docs/guide.ru.md)
+Triki is a bottle-cap motion controller from HOPX, sold through Żabka in Poland for games in the Żappka app. TrikiCAD connects to the tracker directly over Bluetooth. [Hardware details from Żabka](https://triki.zabka.pl/) · [HOPX](https://hopx.co/)
 
 ## Run on macOS
 
@@ -16,7 +16,7 @@ cd trikicad
 ./Start-TrikiCAD.command
 ```
 
-Choose **1** to monitor the sensor, **2** for SolidCraft or **3** for SculptForge. Select gesture **1** for tabletop twist. Let the tracker rest flat for about a second while the driver finds neutral. The launcher and calibration UI currently use Russian.
+Choose **1** to monitor the sensor, **2** for SolidCraft or **3** for SculptForge. Select gesture **1** for tabletop twist. Let the tracker rest flat for about a second while the driver finds neutral.
 
 | Application | Connection | Controls |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ In tabletop mode, type `c` and press Enter in the driver terminal. Follow the pr
 ./Start-TrikiCAD.command solidcraft --zoom-control twist --zoom-steps-45 18
 ```
 
-The [Russian user guide](docs/guide.ru.md) covers the alternative wrist gesture, recovery, calibration and diagnostics.
+The [user guide](docs/guide.md) covers the alternative wrist gesture, recovery, calibration and diagnostics.
 
 ## Print and assemble
 
