@@ -4,11 +4,15 @@ Use a Triki Bluetooth motion tracker as a left-hand CAD controller on macOS. Til
 
 ![Two views of the left-hand enclosure](hardware/Triki-Desk.png)
 
+[Руководство на русском](docs/guide.ru.md)
+
 ## Run on macOS
 
 Install Python 3.11 or newer with Tk support for the calibration window. Enable Bluetooth, turn on Triki and close any other controller connected to it. Run the launcher from Terminal in the project directory. It creates a local virtual environment and installs the dependencies for the selected mode.
 
 ```sh
+git clone https://github.com/viktorv/trikicad.git
+cd trikicad
 ./Start-TrikiCAD.command
 ```
 
@@ -44,3 +48,7 @@ The [macOS HID probe](experiments/hid/README.md) tests whether the OS can expose
 [Triki IMU protocol](https://flopsstuff.github.io/triki/guide/imu-streaming) · [SolidCraft Navigation Bridge](https://github.com/tangency-labs/solidcraft/blob/main/docs/3d-mouse.md#device-apps-the-navigation-bridge) · [CAD Mouse MK2, inspiration for the HID experiment](https://github.com/sb-ocr/cad-mouse-mk2)
 
 TrikiCAD is an independent community project. SpaceMouse and 3DxWare are names of 3Dconnexion products.
+
+## Contributing and license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to report motion or print issues and run the tests. The TrikiCAD source code, documentation and enclosure designs are available under the [MIT License](LICENSE).
