@@ -1,10 +1,12 @@
 # TrikiCAD
 
-Use a Triki Bluetooth motion tracker as a left-hand CAD controller on macOS. Tilt the puck to orbit and twist it to zoom while your right hand works on a trackpad. The optional printed enclosure holds the original Ø30 × 7 mm tracker with a threaded retaining ring.
+TrikiCAD turns the HOPX Triki into a left-hand 3D mouse for SolidCraft and SculptForge on macOS. Tilt to orbit and twist to zoom while your right hand models or sculpts with a trackpad. The optional 3D-printed enclosure fits the original Ø30 × 7 mm controller and holds it with a threaded ring.
+
+## What is Triki?
+
+HOPX developed Triki, a Bluetooth motion controller the size of a bottle cap. Żabka sells it in Poland for games in its Żappka mobile app. TrikiCAD reads the controller’s gyroscope and accelerometer directly over Bluetooth Low Energy and uses those movements to navigate a 3D viewport. [Meet the HOPX team](https://hopx.co/) · [Żabka’s Triki hardware guide](https://triki.zabka.pl/)
 
 ![Two views of the left-hand enclosure](hardware/Triki-Desk.png)
-
-Triki is a bottle-cap motion controller from HOPX, sold through Żabka in Poland for games in the Żappka app. TrikiCAD connects to the tracker directly over Bluetooth. [Hardware details from Żabka](https://triki.zabka.pl/) · [HOPX](https://hopx.co/)
 
 ## Run on macOS
 
@@ -20,8 +22,8 @@ Choose **1** to monitor the sensor, **2** for SolidCraft or **3** for SculptForg
 
 | Application | Connection | Controls |
 | --- | --- | --- |
-| SolidCraft | Enable *Navigate with a device app on this computer* in 3D mouse preferences, port 8765 | Orbit and zoom together. Click to switch tilt between orbit and pan. Hold the button about one second and release to fit the model. |
-| SculptForge | Allow Terminal under *Privacy & Security → Accessibility* and place the pointer over the viewport | Tilt sends right-drag and twist sends scroll while the application is in front. |
+| [SolidCraft](https://github.com/tangency-labs/solidcraft/blob/main/docs/3d-mouse.md#device-apps-the-navigation-bridge) | Enable *Navigate with a device app on this computer* in 3D mouse preferences, port 8765 | Orbit and zoom together. Click to switch tilt between orbit and pan. Hold the button about one second and release to fit the model. |
+| [SculptForge](https://sculptforge.app/guide/shortcuts.html) | Allow Terminal under *Privacy & Security → Accessibility* and place the pointer over the viewport | Tilt sends right-drag and twist sends scroll while the application is in front. |
 
 ## Calibrate for your grip
 
