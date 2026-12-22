@@ -8,6 +8,10 @@ HOPX developed Triki, a Bluetooth motion controller the size of a bottle cap. Ż
 
 ![Two views of the left-hand enclosure](hardware/Triki-Desk.png)
 
+## Native PALM prototype
+
+[PALM 0.2 for macOS](palm-macos/README.md) provides a native Swift menu bar application. Download the app from [PALM v0.2.0](https://github.com/viktorv/trikicad/releases/tag/palm-v0.2.0). The Python TrikiCAD driver remains available below.
+
 ## Run on macOS
 
 Install Python 3.11 or newer with Tk support for the calibration window. Enable Bluetooth, turn on Triki and close any other controller connected to it. Run the launcher from Terminal in the project directory. It creates a local virtual environment and installs the dependencies for the selected mode.

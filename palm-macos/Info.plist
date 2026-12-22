@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>PALM</string>
+<key>CFBundleDisplayName</key><string>PALM</string>
+<key>CFBundleExecutable</key><string>PALM</string>
+<key>CFBundleIdentifier</key><string>pl.servil.palm</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleIconFile</key><string>Triki.icns</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Для получения наклона, вращения и нажатий с твоего Triki.</string>
+<key>NSBluetoothPeripheralUsageDescription</key><string>Для подключения к Triki.</string>
+</dict></plist>

@@ -1,0 +1,81 @@
+import Foundation
+import simd
+@main struct Tests {
+    static func main() throws {
+        var decoder = Decoder()
+        let frame:[UInt8] = [34,1,242,255,0,0,0,0,0,8,0,0,0,0]
+        precondition(decoder.feed(Data([0,2,34])).isEmpty)
+        let pair = decoder.feed(Data(Array(frame.dropFirst()) + frame))
+        precondition(pair.count == 2 && pair[0].held && pair[0].acceleration.x == 1 && pair[1].gyro.x < -0.97)
+        for n in [V(1,0,0),V(0,0,1),simd_normalize(V(0,0.26,-0.97)),V(-1,0,0)] {
+            let right = simd_normalize(simd_cross(n,V(0,1,0)))
+            let f = simd_cross(n,right)
+            var motion = Motion(), wizard = Wizard(), t = 0.0
+            func simulate(_ direction:V, _ speed:Double = 0,_ held:Bool = false,_ count:Int = 80) -> [Reading] {
+                var out = [Reading]()
+                for _ in 0..<count {
+                    t += 0.02
+                    let g = direction == .zero ? n : n*cos(12*radians)+direction*sin(12*radians)
+                    let sample = Sample(gyro:V(1,0,-0.5)+n*speed,acceleration:g,held:held)
+                    if let r = motion.update(sample,at:t) { out.append(r) }
+                }
+                return out
+            }
+            _ = simulate(.zero)
+            guard let actual = motion.normal, angle(actual,n) < 0.0001 else { fatalError() }
+            try wizard.record(simulate(.zero),normal:n)
+            try wizard.record(Array(simulate(right).suffix(50)),normal:n)
+            do { try wizard.record(Array(simulate(right).suffix(50)),normal:n); fatalError() } catch is CalError {}
+            try wizard.record(Array(simulate(f).suffix(50)),normal:n)
+            _ = simulate(.zero)
+            try wizard.record(simulate(.zero,-25),normal:n)
+            let saved = try JSONEncoder().encode(wizard.draft)
+            let a = try JSONDecoder().decode(Alignment.self,from:saved)
+            precondition(a.valid() && a.clockwise == -1 && wizard.step == 4)
+            let x = a.axes(simulate(right).last!.tilt,dead:a.rest)
+            let y = a.axes(simulate(-f).last!.tilt,dead:a.rest)
+            precondition(x.x > 0.99 && abs(x.y)<0.001 && y.y < -0.99 && abs(y.x)<0.001)
+            let press = simulate(.zero,0,true,12)+simulate(.zero)
+            let clicks = press.compactMap{$0.click}
+            precondition(clicks.count == 1 && abs(clicks[0]-0.24)<0.001)
+            t += 1
+            precondition(simulate(.zero,0,false,5).isEmpty && motion.normal == nil)
+        }
+        var prefs = Preferences()
+        for c in Context.allCases {
+            var m = prefs.map(c)
+            precondition(m.valid(c))
+            var t = m.tools[0]
+            for _ in m.tools { t = m.next(t) }
+            precondition(t == m.tools[0] && m.cycle(0.1) != m.cycle(0.6))
+            m.tools.reverse(); m.speed = 1.4
+            prefs.maps[c] = m
+        }
+        let own = "pl.servil.palm"
+        precondition(prefs.context("com.apple.finder",own:own) == nil)
+        prefs.desktop = true; prefs.haptics = true
+        let config = try JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(prefs))
+        precondition(config.haptics && config.map(.cad).tools.first == .zoom && config.map(.chat).speed == 1.4)
+        precondition(config.context("com.apple.finder",own:own) == .desktop && config.context(own,own:own) == nil)
+        precondition(config.context("com.adobe.PremierePro.25",own:own) == .premiere)
+        precondition(config.context("com.lemon.lvoverseas",own:own) == .capcut)
+        precondition(Context.allCases.filter{$0.actions.contains(.cut)} == [.premiere])
+        precondition(Grip.left.side != Grip.right.side && Feedback.mode.pulses != Feedback.action.pulses)
+        var pointer = Pointer()
+        let moved = (0..<100).reduce(SIMD2<Double>.zero) {v,_ in v+pointer.move(SIMD2(0.01,0.02),dt:0.02,gain:1)}
+        precondition(moved == SIMD2(25,-50))
+        precondition(pointer.move(.zero,dt:0.02,gain:1) == .zero && pointer.remainder == .zero)
+        print("PASS 7 profiles, click mapping, desktop lock, app routing, haptic cues, cursor integration and stop")
+        var jog = Jog()
+        let frames = (0..<50).map { _ in jog.frames(rate:40,dt:0.02,sensitivity:1) }.reduce(0,+)
+        precondition(frames == 10)
+        precondition(Mode.forApp("com.lemon.lvoverseas") == .edit && Mode.forApp("com.openai.codex") == .chat && Mode.forApp("com.apple.Finder") == .monitor)
+        print("PASS packets, 4 orientations, rest, axis rejection, directions, twist, persistence, button, timeout, jog and profiles")
+        if CommandLine.arguments.contains("--bridge") {
+            let bridge = Bridge()
+            bridge.start()
+            RunLoop.main.run(until:Date().addingTimeInterval(4))
+            print(bridge.status)
+        }
+    }
+}

@@ -1,0 +1,140 @@
+import SwiftUI
+import ApplicationServices
+
+let sea = Color(red:0.14,green:0.58,blue:0.51)
+let foam = Color(red:0.59,green:0.94,blue:0.82)
+
+struct Dial: View {
+    @ObservedObject var c: Controller
+    var body: some View {
+        VStack(spacing:16) {
+            HStack {
+                Text("ДВИЖЕНИЕ").font(.caption.bold()).tracking(1.5)
+                Spacer()
+                Circle().fill(c.held ? foam : Color.white.opacity(0.23)).frame(width:10,height:10)
+                Text(c.held ? "Нажата" : "Кнопка").font(.caption)
+            }
+            ZStack {
+                ForEach([68.0,130,194],id: \.self) { d in Circle().stroke(.white.opacity(0.17)).frame(width:d) }
+                ForEach(0..<36,id: \.self) { i in
+                    Capsule().fill(.white.opacity(i%9 == 0 ? 1:0.35)).frame(width:1.5,height:i%9 == 0 ? 11:4).offset(y:-103).rotationEffect(.degrees(Double(i)*10))
+                }
+                Circle().trim(from:0,to:min(1,abs(c.spin)/180)).stroke(foam,style:StrokeStyle(lineWidth:3,lineCap:.round))
+                    .frame(width:224).scaleEffect(x:c.spin < 0 ? -1:1,y:1).rotationEffect(.degrees(-90))
+                Image(systemName:"chevron.up").font(.caption.bold()).offset(y:-80)
+                Circle().fill(foam.opacity(0.15)).frame(width:36)
+                    .overlay(Circle().fill(c.ready ? foam:.gray).frame(width:16))
+                    .offset(x:c.axes.x*88,y:-c.axes.y*88)
+            }.frame(width:228,height:228)
+            HStack {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("Наклон").font(.caption).opacity(0.7)
+                    Text(String(format:"%.1f°",c.degrees))
+                }
+                Spacer()
+                VStack(alignment:.trailing,spacing:4) {
+                    Text("Поворот").font(.caption).opacity(0.7)
+                    Text(String(format:"%+.0f°/с",c.spin))
+                }
+            }.font(.title2.monospacedDigit())
+            Divider().overlay(.white.opacity(0.2))
+            Text(c.detail.isEmpty ? "Точка показывает наклон после калибровки." : c.detail)
+                .font(.callout).frame(maxWidth:.infinity,minHeight:38,alignment:.leading).foregroundStyle(foam)
+        }.padding(22).foregroundStyle(.white).frame(width:282)
+        .background(LinearGradient(colors:[Color(red:0.08,green:0.26,blue:0.24),Color(red:0.045,green:0.14,blue:0.14)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:22))
+    }
+}
+struct Main: View {
+    @ObservedObject var c:Controller
+    func open(_ url:String) { if let url = URL(string:url) { NSWorkspace.shared.open(url) } }
+    var body: some View {
+        VStack(alignment:.leading,spacing:18) {
+            HStack(spacing:12) {
+                Image(systemName:"gyroscope").font(.largeTitle).foregroundStyle(sea)
+                VStack(alignment:.leading) {
+                    Text("PALM").font(.title.bold())
+                    HStack { Circle().fill(c.live ? sea : .secondary).frame(width:7,height:7); Text(c.link).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                Picker("",selection:$c.editing) {
+                    Text("Датчик").tag(false); Text("Профили").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:178).disabled(c.wizard != nil)
+                Button(c.paused ? "Продолжить":"Пауза") { c.paused.toggle() }.disabled(!c.live || c.wizard != nil)
+                Button(c.active ? "Отключить":"Подключить") { if c.active { c.stop() } else { c.connect() } }
+                    .buttonStyle(.borderedProminent).tint(sea)
+            }.controlSize(.large)
+            if c.editing { Editor(c:c) } else { HStack(alignment:.top,spacing:24) {
+                Dial(c:c)
+                VStack(alignment:.leading,spacing:14) {
+                    Picker("Рука",selection:$c.grip) {
+                        ForEach(Grip.allCases,id:\.self) {g in Text(g.rawValue).tag(g)}
+                    }.pickerStyle(.segmented).disabled(c.wizard != nil)
+                    Text("Кнопка "+c.grip.side+" · Калибровка для каждой руки").font(.caption).foregroundStyle(.secondary)
+                    Picker("Корпус",selection:$c.mount) {
+                        Text("One").tag("One"); Text("v6").tag("v6"); Text("Другой").tag("Другой")
+                    }.pickerStyle(.segmented).disabled(c.wizard != nil)
+                    if let w = c.wizard {
+                        Text("Калибровка  ·  \(w.step+1) из 4").foregroundStyle(.secondary)
+                        HStack(spacing:5) {
+                            ForEach(0..<4) { i in Capsule().fill(i <= w.step ? sea:Color.secondary.opacity(0.2)).frame(height:4) }
+                        }
+                        Text(Wizard.steps[w.step]).font(.title.bold())
+                        Text(Wizard.hints[w.step]).frame(minHeight:44,alignment:.topLeading)
+                        ProgressView(value:c.progress ?? 0).tint(sea)
+                        Text(!c.ready ? "Оставь шайбу в покое на секунду." : c.hint.isEmpty ? "Нажимай «Записать» мышью на Mac. Кнопку Triki оставь свободной." : c.hint)
+                            .foregroundStyle(c.hint.isEmpty ? Color.secondary : Color.orange).frame(minHeight:52,alignment:.topLeading)
+                        HStack {
+                            Button(c.progress != nil ? "Запись…" : "Записать") { c.record() }
+                                .buttonStyle(.borderedProminent).tint(sea).disabled(!c.ready || c.progress != nil)
+                            Button("С начала") { c.zero() }
+                            Button("Отмена") { c.cancel() }
+                        }.controlSize(.large)
+                    } else {
+                        HStack {
+                            Label(c.profile != nil ? "Профиль сохранён":"Калибровка",systemImage:c.profile != nil ? "checkmark.circle.fill":"scope").font(.headline)
+                            Spacer()
+                            Button("Задать ноль") { c.zero() }.disabled(!c.live)
+                        }
+                        Text(c.status).foregroundStyle(.secondary).frame(minHeight:35,alignment:.topLeading)
+                        Button(c.profile == nil ? "Начать калибровку":"Калибровать заново") { c.calibrate() }
+                            .buttonStyle(.borderedProminent).tint(sea).controlSize(.large).disabled(!c.live)
+                        Divider()
+                        Picker("Управление",selection:$c.mode) {
+                            Text("Авто").tag(Mode.automatic)
+                            Text("Монитор").tag(Mode.monitor)
+                        }.pickerStyle(.segmented)
+                        Text(c.mode == .monitor ? "Только показания датчика. Команды выключены." : c.prefs.desktop ? "Автопрофили и управление рабочим столом." : "Автопрофили. Общий курсор включается в разделе «Профили».")
+                            .font(.callout).foregroundStyle(.secondary).frame(minHeight:33,alignment:.topLeading)
+                        HStack {
+                            Text("Чувствительность"); Spacer()
+                            Text(String(format:"%.2f ×",c.gain)).monospacedDigit()
+                        }
+                        Slider(value:$c.gain,in:0.25...2,step:0.05).tint(sea)
+                        Button("Вернуть 1 ×") { c.gain = 1 }.buttonStyle(.link)
+                    }
+                    Spacer(minLength:0)
+                }.frame(width:365).padding(.top,5)
+            }.fixedSize(horizontal:false,vertical:true) }
+            Divider()
+            HStack {
+                Label(c.bridgeStatus,systemImage:"cube")
+                Spacer()
+                Button("Handy") { NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications/Handy.app")) }
+                Button(c.trusted ? "Универсальный доступ ✓":"Универсальный доступ…") {
+                    let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+                    _ = AXIsProcessTrustedWithOptions(opts)
+                    open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                }
+                Button { open("x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") } label: { Image(systemName:"antenna.radiowaves.left.and.right") }.help("Настройки Bluetooth")
+            }.font(.callout).foregroundStyle(.secondary)
+        }.padding(24).frame(width:724).fixedSize(horizontal:false,vertical:true).background(Color(nsColor:.windowBackgroundColor))
+    }
+}
+@main struct PalmApp:App {
+    @StateObject private var c = Controller()
+    var body: some Scene {
+        Window("PALM",id:"main") { Main(c:c) }
+            .windowResizability(.contentSize)
+        MenuBarExtra("PALM",systemImage:c.paused ? "pause.circle" : "gyroscope") { Tray(c:c) }
+    }
+}

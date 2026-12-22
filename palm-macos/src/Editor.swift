@@ -1,0 +1,96 @@
+import SwiftUI
+struct Editor:View {
+    @ObservedObject var c:Controller
+    var choice:Context { c.choice }
+    var m:Mapping { c.prefs.map(choice) }
+    func update(_ change:(inout Mapping)->Void) {
+        var next = m; change(&next)
+        if next.valid(choice) {c.prefs.maps[choice] = next; c.index = 0}
+    }
+    var body:some View {
+        HStack(alignment:.top,spacing:22) {
+            VStack(alignment:.leading,spacing:7) {
+                Text("ПРОФИЛИ").font(.caption.bold()).tracking(1).foregroundStyle(.secondary).padding(.bottom,5)
+                ForEach(Context.allCases,id:\.self) { item in
+                    Button {c.choice = item; c.index = 0} label:{
+                        HStack {
+                            Image(systemName:c.prefs.map(item).tools[0].icon).frame(width:22)
+                            Text(item.rawValue)
+                            Spacer()
+                        }.padding(9).background(choice == item ? sea.opacity(0.18):.clear,in:RoundedRectangle(cornerRadius:10))
+                    }.buttonStyle(.plain)
+                }
+                Divider()
+                Toggle("Подсказки у курсора",isOn:$c.prefs.hud)
+                HStack {Slider(value:$c.prefs.dwell,in:0.6...3,step:0.1);Text(String(format:"%.1f с",c.prefs.dwell))}
+                Text("Мёртвая зона · "+String(format:"%.1f°",c.prefs.dead)).font(.callout)
+                Slider(value:$c.prefs.dead,in:0.5...4,step:0.25)
+                Divider()
+                Toggle("Отклик Mac",isOn:$c.prefs.haptics)
+                HStack {
+                    Button("Режим") {c.pulse(.mode,test:true)}
+                    Button("Действие") {c.pulse(.action,test:true)}
+                }.controlSize(.small)
+                Text("Тест на трекпаде Force Touch").font(.caption).foregroundStyle(.secondary)
+            }.frame(width:181)
+            Divider()
+            VStack(alignment:.leading,spacing:11) {
+                HStack {
+                    Text(choice.rawValue).font(.title2.bold());Spacer()
+                    Button("Сбросить профиль") { c.prefs.maps[choice] = nil; c.index = 0 }
+                }
+                if choice == .desktop {
+                    Toggle("Включить во всех остальных приложениях",isOn:$c.prefs.desktop)
+                }
+                Text("Порядок переключения").font(.headline)
+                ForEach(m.tools+choice.tools.filter{!m.tools.contains($0)},id:\.self) { t in
+                    HStack {
+                        Toggle("",isOn:Binding(get:{m.tools.contains(t)},set:{ on in
+                            update {v in if on {v.tools.append(t)} else {v.tools.removeAll{$0 == t}}}
+                        })).labelsHidden().disabled(m.tools == [t])
+                        Label(t.rawValue,systemImage:t.icon)
+                        Spacer()
+                        if let i = m.tools.firstIndex(of:t) {
+                            Text(String(i+1)).foregroundStyle(.secondary)
+                            Button {update { $0.tools.swapAt(i,i-1) }} label:{Image(systemName:"arrow.up")}.disabled(i == 0)
+                            Button {update { $0.tools.swapAt(i,i+1) }} label:{Image(systemName:"arrow.down")}.disabled(i == m.tools.count-1)
+                        }
+                    }.frame(height:23)
+                }
+                Divider()
+                Picker("Смена режима",selection:Binding(get:{m.tapCycles},set:{v in update{$0.tapCycles = v}})) {
+                    Text("Клик").tag(true); Text("Удержание 0,6 с").tag(false)
+                }.pickerStyle(.segmented)
+                Picker(m.tapCycles ? "Удержание" : "Клик",selection:Binding(get:{m.action},set:{v in update{$0.action = v}})) {
+                    ForEach(choice.actions,id:\.self){ a in Text(a.rawValue).tag(a) }
+                }
+                HStack {
+                    Text("Скорость"); Slider(value:Binding(get:{m.speed},set:{v in update{$0.speed = v}}),in:0.25...2,step:0.05)
+                    Text(String(format:"%.2f ×",m.speed)).monospacedDigit()
+                }
+                Spacer(minLength:0)
+                let tool = m.tools[c.index % m.tools.count]
+                Button {
+                    c.pulse(.mode)
+                    c.preview(tool.rawValue,choice.rawValue+" · "+tool.hint,tool.icon)
+                    c.index = (c.index+1)%m.tools.count
+                } label:{Label("Показать подсказку · "+tool.rawValue,systemImage:tool.icon)}
+                .buttonStyle(.borderedProminent).tint(sea).controlSize(.large)
+                Text("Проверка без Triki. Каждое нажатие показывает следующий режим. Команды не отправляются.").font(.callout).foregroundStyle(.secondary)
+            }.frame(width:430)
+        }.frame(height:506).tint(sea)
+    }
+}
+struct Tray: View {
+    @ObservedObject var c:Controller
+    @Environment(\.openWindow) var openWindow
+    var body:some View {
+        Text(c.link)
+        Text(c.paused ? "Пауза" : c.live ? c.currentTool : "PALM")
+        Button("Открыть PALM") {openWindow(id:"main"); NSApp.activate(ignoringOtherApps:true)}
+        Button(c.paused ? "Продолжить":"Пауза") {c.paused.toggle()}
+        Button(c.active ? "Отключить":"Подключить") {if c.active {c.stop()} else {c.connect()}}
+        Divider()
+        Button("Завершить PALM") {c.stop(); NSApp.terminate(nil)}
+    }
+}
