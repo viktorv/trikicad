@@ -1,0 +1,150 @@
+import Foundation
+import simd
+
+/// Sends Motion the samples a PALM D stone would: pushes are given in desk directions,
+/// and the sensor turns together with the stone.
+struct Rig {
+    let up = V(0,0,1), bias = V(1,0,-0.5)
+    /// Sign of the gyro rate during a clockwise turn.
+    var sense = -1.0
+    var motion = Motion(), heading = Heading(), time = 0.0
+    var turned = 0.0 // real clockwise angle of the stone, degrees
+
+    /// `tilt` is a lean in desk coordinates: x right, y toward the screen, length in degrees.
+    @discardableResult
+    mutating func run(_ tilt: V = .zero, spin: Double = 0, count: Int = 130) -> [Reading] {
+        var out = [Reading]()
+        for _ in 0..<count {
+            time += 1.0/104
+            turned += spin/104
+            let lean = magnitude(tilt)
+            let direction = lean > 0 ? simd_quatd(angle:turned*radians,axis:up).act(tilt/lean) : .zero
+            let g = up*cos(lean*radians)+direction*sin(lean*radians)
+            if let r = motion.update(Sample(gyro:bias+up*(sense*spin),acceleration:g,held:false),at:time) {
+                heading.add(rate:r.yaw,period:1.0/104,noise:2)
+                out.append(r)
+            }
+        }
+        return out
+    }
+
+    /// The five calibration steps, leaving the stone turned as the clockwise step left it.
+    mutating func calibrate(palm: V) throws -> Alignment {
+        var wizard = Wizard(stone:true)
+        func record(_ readings: [Reading]) throws {
+            try wizard.record(Array(readings.suffix(80)),normal:motion.normal!,heading:heading)
+        }
+        run()
+        try record(run())
+        try record(run(V(8,0,0)))
+        try record(run(V(0,8,0)))
+        run()
+        try wizard.record(run(spin:25),normal:motion.normal!,heading:heading)
+        run()
+        try record(run(palm))
+        precondition(wizard.done, "stone calibration has five steps")
+        return wizard.draft
+    }
+
+    /// What the app would steer with while the stone is held at `tilt`.
+    mutating func steer(_ tilt: V, _ a: Alignment) -> SIMD2<Double> {
+        let r = run(tilt).last!
+        let level = heading.straighten(r.tilt,around:motion.normal!,sense:a.clockwise)
+        return a.axes(level,dead:max(a.rest,1.5))
+    }
+}
+
+func near(_ v: SIMD2<Double>,_ x: Double,_ y: Double) -> Bool { abs(v.x-x) < 0.06 && abs(v.y-y) < 0.06 }
+
+func stoneTests() throws {
+    // Turning the whole stone must not turn the directions.
+    for sense in [-1.0,1.0] {
+        var rig = Rig(); rig.sense = sense
+        let a = try rig.calibrate(palm:.zero)
+        rig.run(spin:45,count:208) // another 90 degrees
+        precondition(rig.turned > 110, "the rig should have turned the stone")
+        let right = rig.steer(V(8,0,0),a)
+        precondition(near(right,1,0), "right after turning reads \(right)")
+        rig.run()
+        let away = rig.steer(V(0,8,0),a)
+        precondition(near(away,0,1), "forward after turning reads \(away)")
+    }
+    // Slow drift is not a turn.
+    var still = Heading()
+    for _ in 0..<1040 { still.add(rate:1.5,period:1.0/104,noise:2) }
+    precondition(still.turned == 0, "drift below the noise floor was counted")
+
+    // A palm resting on the tail leans the stone toward the user; neither that nor lifting it steers.
+    var rig = Rig()
+    let palm = V(0,-3,0)
+    let a = try rig.calibrate(palm:palm)
+    rig.run()
+    let resting = rig.steer(palm,a)
+    precondition(resting == .zero, "resting palm steers \(resting)")
+    rig.run()
+    let lifted = rig.steer(.zero,a)
+    precondition(lifted == .zero, "lifted palm steers \(lifted)")
+    let forward = rig.steer(V(0,8,0),a)
+    precondition(near(forward,0,1), "push away reads \(forward)")
+    let back = rig.steer(V(0,-8,0),a)
+    precondition(near(back,0,-1), "full speed back should come at the calibrated tilt, got \(back)")
+    let gentle = rig.steer(V(0,-4,0),a)
+    precondition(gentle == .zero, "one degree past the palm is inside the dead zone, got \(gentle)")
+    let sideways = rig.steer(palm+V(8,0,0),a)
+    precondition(near(sideways,1,0), "push right with the palm down reads \(sideways)")
+    var heavy = Rig()
+    do { _ = try heavy.calibrate(palm:V(0,-10,0)); preconditionFailure("a 10 degree palm was accepted") }
+    catch is CalError {}
+
+    // The lean is saved with the profile; profiles saved before it still load.
+    let saved = try JSONEncoder().encode(a)
+    let loaded = try JSONDecoder().decode(Alignment.self,from:saved)
+    precondition(loaded.valid() && magnitude((loaded.lean ?? .zero)-(a.lean ?? .zero)) < 1e-9)
+    precondition(abs(magnitude(loaded.lean ?? .zero)-3) < 0.2, "lean saved as \(String(describing:loaded.lean))")
+    var older = try JSONSerialization.jsonObject(with:saved) as! [String:Any]
+    older["lean"] = nil
+    let old = try JSONDecoder().decode(Alignment.self,from:JSONSerialization.data(withJSONObject:older))
+    precondition(old.lean == nil && old.valid())
+
+    // A zero taken under a palm keeps the calibrated flat, also after a gap in the stream.
+    func zero(_ lean: V) -> V {
+        var r = Rig(); r.motion.flat = V(0,0,1); r.run(lean)
+        r.time += 1; r.run(lean,count:5)
+        r.run(lean)
+        return r.motion.normal!
+    }
+    precondition(angle(zero(V(0,-3,0)),V(0,0,1)) < 0.01, "a leaning stone became the new zero")
+    precondition(abs(angle(zero(V(0,-1,0)),V(0,0,1))-1) < 0.01, "a slightly sloped desk should be measured")
+    precondition(abs(angle(zero(V(0,-12,0)),V(0,0,1))-12) < 0.01, "a moved board must not be hidden")
+
+    // Holding the button while turning the stone back swallows that click only.
+    var clutch = Clutch()
+    for _ in 0..<50 { precondition(!clutch.swallows(held:true,turned:-0.5,click:false)) }
+    precondition(clutch.swallows(held:false,turned:0,click:true), "a turn with the button held still acted")
+    precondition(!clutch.swallows(held:true,turned:0,click:false))
+    precondition(!clutch.swallows(held:false,turned:0,click:true), "a plain click was swallowed")
+    for step in [5.0,5,-5,-5] { _ = clutch.swallows(held:true,turned:step,click:false) }
+    precondition(!clutch.swallows(held:false,turned:0,click:true), "a wiggle is not a turn")
+    for _ in 0..<50 { _ = clutch.swallows(held:false,turned:1,click:false) }
+    precondition(!clutch.swallows(held:false,turned:0,click:true), "turning without the button counted")
+
+    // Commands arm after a moment in neutral, and a long wait is reported once.
+    var arming = Arming()
+    precondition(!arming.update(neutral:false,at:10) && !arming.armed)
+    precondition(!arming.update(neutral:false,at:11))
+    precondition(arming.update(neutral:false,at:11.6), "a long wait was not reported")
+    precondition(!arming.update(neutral:false,at:14), "the wait was reported twice")
+    precondition(!arming.update(neutral:true,at:15) && !arming.armed)
+    precondition(!arming.update(neutral:true,at:15.2) && arming.armed)
+
+    // Bluetooth bursts must not change the measured sample period.
+    for rate in [104.0,52] {
+        var clock = SampleClock(), period = 0.0
+        for packet in 1...400 {
+            let late = [0.0,0.028,0.001][packet%3]
+            period = clock.period(adding:3,at:Double(packet)*3/rate+late)
+        }
+        precondition(abs(period*rate-1) < 0.01, "period \(period) for \(rate) Hz")
+    }
+    print("PASS stone: heading, palm lean, flat zero, clutch, arming, sample clock")
+}

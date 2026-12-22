@@ -33,8 +33,13 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     @Published var gain = 1.0 { didSet { UserDefaults.standard.set(gain,forKey:"gain") } }
     @Published var mount = UserDefaults.standard.string(forKey:"mount") ?? "One" {
-        didSet { UserDefaults.standard.set(mount,forKey:"mount"); load(); zero() }
+        didSet { UserDefaults.standard.set(mount,forKey:"mount"); heading = Heading(); load(); zero() }
     }
+    /// PALM D turns and rocks as a whole, unlike the puck enclosures.
+    var stone: Bool { mount == "PALM D" }
+    var thing: String { stone ? "камень" : "шайбу" }
+    /// Clockwise degrees the stone has been turned since its nose faced the screen.
+    @Published var nose = 0.0
     @Published var profile: Alignment?
     @Published var wizard: Wizard?
     @Published var hint = ""
@@ -52,20 +57,26 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private let service = CBUUID(string:"6e400001-b5a3-f393-e0a9-e50e24dcca9e")
     private let input = CBUUID(string:"6e400003-b5a3-f393-e0a9-e50e24dcca9e")
     private let output = CBUUID(string:"6e400002-b5a3-f393-e0a9-e50e24dcca9e")
-    private var started = 0.0, last = 0.0, lastUI = 0.0, sampleTime = 0.0
+    private var started = 0.0, last = 0.0, lastUI = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private var motion = Motion()
     private var decoder = Decoder()
     private var buffer = [Reading]()
     private var begin = 0.0
-    private var armed = false
+    private var arming = Arming()
+    private var heading = Heading()
+    private var clutch = Clutch()
+    private var clock = SampleClock()
+    private var period = 1.0/104
     private var pid: pid_t = -1
     private var timer: Timer?
-    private var key: String { "calibration."+(peripheral?.identifier.uuidString ?? "-")+"."+mount+"."+grip.rawValue }
+    // The stone is mirror-symmetric, so both hands share one calibration.
+    private var key: String { "calibration."+(peripheral?.identifier.uuidString ?? "-")+"."+mount+(stone ? "" : "."+grip.rawValue) }
     override init() {
         super.init()
         let saved = UserDefaults.standard.double(forKey:"gain")
         if (0.25...2.0).contains(saved) { gain = saved }
+        status = "Подключи Triki и оставь "+thing+" в покое на секунду."
         outputs.bridge.start()
         timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { [weak self] _ in self?.tick() }
     }
@@ -75,17 +86,22 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         else { profile = nil }
         disarm()
     }
-    func disarm() { sampleTime = 0; armed = false; outputs.reset() }
+    func disarm() { arming = Arming(); outputs.reset() }
     func zero() {
         pid = -1; disarm()
         detail = ""
-        motion = Motion(); sampleTime = 0
+        motion = Motion(); clutch = Clutch()
+        // On a stone the calibrated flat stays neutral, even if a palm is leaning it right now.
+        if stone && wizard == nil { motion.flat = profile?.normal }
         ready = false; axes = .zero; spin = 0; degrees = 0; held = false
-        if wizard != nil { wizard = Wizard() }
+        if wizard != nil { wizard = Wizard(stone:stone); heading = Heading() }
+        if heading.turned == 0 { nose = 0 }
         progress = nil; hint = ""; buffer.removeAll()
-        status = "Отпусти шайбу на секунду для установки нуля."
+        status = stone && heading.turned == 0 ? "Поверни камень носом к экрану и отпусти на секунду." : "Отпусти "+thing+" на секунду для установки нуля."
     }
-    func calibrate() { wizard = Wizard(); zero() }
+    /// The user's own zero, with the stone's nose toward the screen. A zero after a lost packet keeps the heading.
+    func recenter() { heading = Heading(); zero() }
+    func calibrate() { wizard = Wizard(stone:stone); zero() }
     func cancel() { wizard = nil; progress = nil; hint = ""; disarm() }
     func record() {
         guard ready, wizard != nil, progress == nil else { return }
@@ -99,14 +115,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard t-begin >= duration else { return }
         progress = nil
         do {
-            try w.record(buffer,normal:n)
-            if w.step == 4 {
+            try w.record(buffer,normal:n,heading:heading)
+            if w.done {
                 guard w.draft.valid() else { throw CalError("Повтори калибровку.") }
                 let data = try JSONEncoder().encode(w.draft)
                 UserDefaults.standard.set(data,forKey:key)
                 profile = w.draft; wizard = nil; disarm()
                 detail = "Калибровка сохранена · "+mount
-                status = "Верни шайбу в исходное положение."
+                status = "Верни "+thing+" в исходное положение."
             } else { wizard = w }
         } catch { hint = error.localizedDescription }
     }
@@ -119,8 +135,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         active = false; central?.stopScan()
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
         peripheral = nil; rx = nil; profile = nil
-        decoder = Decoder(); last = 0; live = false; cancel(); zero()
-        link = message; detail = ""; target = ""; status = "Подключи Triki и оставь шайбу в покое на секунду."
+        decoder = Decoder(); last = 0; live = false; cancel(); recenter()
+        link = message; detail = ""; target = ""; status = "Подключи Triki и оставь "+thing+" в покое на секунду."
     }
     private func tick() {
         let check = AXIsProcessTrusted()
@@ -182,7 +198,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let frames = decoder.feed(data)
         guard !frames.isEmpty else { return }
         let t = now
-        if last == 0 || t-last > 0.3 { zero() }
+        if last == 0 || t-last > 0.3 { zero(); clock = SampleClock() }
+        period = clock.period(adding:frames.count,at:t)
         if !live { live = true; link = p.name ?? "Triki" }
         let step = min(0.02,max(0,t-last)/Double(frames.count))
         last = t
@@ -193,22 +210,29 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func process(_ s:Sample,_ t:Double) {
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
             disarm()
-            if ready { ready = false; held = false; axes = .zero; spin = 0; degrees = 0; status = "Нет устойчивого сигнала. Верни шайбу в центр." }
+            if ready { ready = false; held = false; axes = .zero; spin = 0; degrees = 0; status = "Нет устойчивого сигнала. Верни "+thing+" в центр." }
             if progress != nil { progress = nil; hint = "Поток прерван. Повтори запись." }
             return
         }
         if !ready { ready = true }
         let valid = profile.map { angle($0.normal,n) < 9 } ?? false
+        // A turning stone carries its directions round with it, so the turn is added up,
+        // also while commands are off, and taken back out of the tilt.
+        let noise = wizard?.draft.noise ?? profile?.noise ?? 2
+        let step = stone ? heading.add(rate:reading.yaw,period:period,noise:noise) : 0
+        let setStraight = clutch.swallows(held:reading.held,turned:step,click:reading.click != nil)
         var vector = SIMD2<Double>.zero
         var turn = reading.twist
         if let a = profile, valid {
-            let tilt = simd_quatd(from:n,to:a.normal).act(reading.tilt)
+            let level = heading.straighten(reading.tilt,around:n,sense:a.clockwise)
+            let tilt = simd_quatd(from:n,to:a.normal).act(level)
             vector = a.axes(tilt,dead:max(a.rest,prefs.dead))
             turn *= a.clockwise*max(0,min(1,(abs(turn)-a.noise)/a.noise))
         }
         if t-lastUI > 0.04 || held != reading.held {
             lastUI = t
             axes = vector; degrees = magnitude(reading.tilt); spin = turn; held = reading.held
+            nose = heading.turned*(wizard == nil ? profile?.clockwise ?? -1 : -1)
         }
         if wizard != nil {
             if status != "Калибровка · команды отключены" { status = "Калибровка · команды отключены" }
@@ -235,17 +259,23 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             disarm(); pid = current; currentTool = tool.rawValue
             toast(tool.rawValue,context.rawValue+" · "+tool.hint,tool.icon)
         }
-        if !armed {
-            if vector == .zero && turn == 0 && !reading.held && reading.click == nil {
-                if sampleTime == 0 {sampleTime = t}
-                armed = t-sampleTime > 0.16
-            } else {sampleTime = 0}
-            if !armed {return}
+        if !arming.armed {
+            let neutral = vector == .zero && turn == 0 && !reading.held && reading.click == nil
+            if arming.update(neutral:neutral,at:t) {
+                let advice = "Отпусти кнопку и верни "+thing+" в центр."
+                status = "Жду ровного положения. "+advice
+                toast("Жду ровного положения",advice,"scope")
+            }
+            if !arming.armed {return}
+            status = "Управление включено."
         }
         guard !reading.held else {return}
         if let duration = reading.click {
             defer {disarm()}
-            if m.cycle(duration) {
+            if setStraight {
+                detail = "Камень довёрнут, команда не отправлена."
+                toast("Камень довёрнут","Команда не отправлена","arrow.clockwise")
+            } else if m.cycle(duration) {
                 let next = m.next(tool)
                 if next != tool {pulse(.mode)}
                 selected[context] = next; currentTool = next.rawValue

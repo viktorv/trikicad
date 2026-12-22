@@ -71,6 +71,7 @@ import simd
         precondition(frames == 10)
         precondition(Mode.forApp("com.lemon.lvoverseas") == .edit && Mode.forApp("com.openai.codex") == .chat && Mode.forApp("com.apple.Finder") == .monitor)
         print("PASS packets, 4 orientations, rest, axis rejection, directions, twist, persistence, button, timeout, jog and profiles")
+        try stoneTests()
         if CommandLine.arguments.contains("--bridge") {
             let bridge = Bridge()
             bridge.start()

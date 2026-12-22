@@ -39,21 +39,32 @@ struct Alignment: Codable {
     var clockwise: Double
     var noise: Double
     var rest: Double
+    /// How far a resting palm leans a PALM D stone. Profiles without it have no palm step.
+    var lean: V?
     func valid() -> Bool {
         let a = magnitude(right), b = magnitude(forward)
         return abs(magnitude(normal)-1) < 0.001 && (4...31).contains(a) && (4...31).contains(b)
             && abs(simd_dot(right,forward)) < 0.74*a*b && abs(clockwise) == 1
-            && (0.8...4).contains(rest) && (1...15).contains(noise)
+            && (0.8...4).contains(rest) && (1...15).contains(noise) && magnitude(lean ?? .zero) <= 9
     }
     func axes(_ tilt: V, dead: Double) -> SIMD2<Double> {
+        // Everything between flat and the lean of a resting palm is neutral.
+        let palm = lean ?? .zero
+        let palmSquared = simd_dot(palm,palm)
+        let share = palmSquared > 0 ? max(0,min(1,simd_dot(tilt,palm)/palmSquared)) : 0
+        let push = tilt - palm*share
         let r = simd_dot(right,right), f = simd_dot(forward,forward)
         let cross = simd_dot(right,forward)
         let det = r*f-cross*cross
-        let a = simd_dot(tilt,right), b = simd_dot(tilt,forward)
+        let a = simd_dot(push,right), b = simd_dot(push,forward)
         let vector = SIMD2((a*f-b*cross)/det, (b*r-a*cross)/det)
-        let radius = simd_length(vector), length = magnitude(tilt)
+        let radius = simd_length(vector), length = magnitude(push)
         guard radius > 0, length > dead else { return .zero }
-        let gain = pow(min(1,(length-dead)/max(0.5,length/radius-dead)),1.65)
+        // Toward the palm the travel starts later, so full speed still comes at the calibrated
+        // tilt, as long as that leaves at least half of the usual travel.
+        let travel = length/radius-dead
+        let carried = max(0,simd_dot(palm,push)/length)
+        let gain = pow(min(1,(length-dead)/max(0.5,travel-min(carried,travel/2))),1.65)
         return vector / radius * gain
     }
 }
@@ -64,10 +75,14 @@ struct Reading {
     var dt = 0.0
     var held = false
     var click: Double?
+    /// Unfiltered rotation about the vertical, for adding up how far the stone has turned.
+    var yaw = 0.0
 }
 
 struct Motion {
     var normal: V?
+    /// The calibrated flat of a stone. A zero taken while a palm leans it keeps this instead.
+    var flat: V?
     private var gravity = V.zero
     private var bias = V.zero
     private var restSamples = [(Double,V,V)]()
@@ -79,7 +94,7 @@ struct Motion {
     private var pressed: Double?
     mutating func update(_ s: Sample, at time: Double) -> Reading? {
         let elapsed = time - (last ?? time)
-        if elapsed > 0.3 { self = Motion() }
+        if elapsed > 0.3 { var fresh = Motion(); fresh.flat = flat; self = fresh }
         last = time
         guard (0.8...1.2).contains(magnitude(s.acceleration)) else {
             restSamples.removeAll()
@@ -93,6 +108,8 @@ struct Motion {
             guard restSamples.count >= 20, time-restSamples[0].0 >= 1 else { return nil }
             gravity = simd_normalize(restSamples.reduce(V.zero) { $0 + $1.1 })
             normal = gravity
+            // Past 9 degrees the board itself has moved, and that must show.
+            if let flat, (1.5..<9).contains(angle(gravity,flat)) { normal = flat }
             bias = restSamples.reduce(V.zero) { $0 + $1.2 } / Double(restSamples.count)
             restSamples.removeAll()
             return nil
@@ -110,7 +127,7 @@ struct Motion {
         let tangent = gravity - simd_dot(gravity,n)*n
         let tilt = magnitude(tangent) > 1e-8 ? simd_normalize(tangent)*angle(n,gravity) : V.zero
         guard simd_dot(gravity,n) > 0.55 else { return nil }
-        return Reading(tilt:tilt,twist:filtered,dt:dt,held:stable || rawPress,click:click)
+        return Reading(tilt:tilt,twist:filtered,dt:dt,held:stable || rawPress,click:click,yaw:simd_dot(s.gyro-bias,gravity))
     }
 }
 
@@ -120,35 +137,48 @@ struct CalError: LocalizedError {
 }
 
 struct Wizard {
-    static let steps = ["Покой","Вправо","К экрану","По часовой"]
-    static let hints = [
+    private static let puckHints = [
         "Поставь шайбу на стол и отпусти. Запиши одну секунду покоя.",
         "Наклони правый край вниз на 10–17°. Удерживай наклон и нажми запись.",
         "Приподними ближний край. Удерживай наклон к экрану и нажми запись.",
         "Вернись в центр. Нажми запись и плавно поверни шайбу по часовой на 30–45°."
     ]
+    private static let stoneHints = [
+        "Поверни камень носом к экрану и отпусти. Запиши одну секунду покоя.",
+        "Нажми на правый бок, чтобы камень наклонился на 6–8°. Удерживай и нажми запись.",
+        "Нажми на дальний край, к экрану, на 6–8°. Удерживай и нажми запись.",
+        "Отпусти камень. Нажми запись и плавно поверни его по часовой на 30–45°.",
+        "Поверни камень носом к экрану, положи ладонь как при работе и не рули. Нажми запись."
+    ]
+    var stone: Bool
     var step = 0
     var draft = Alignment(normal:.zero,right:.zero,forward:.zero,clockwise:1,noise:2,rest:1)
-    mutating func record(_ readings:[Reading], normal:V) throws {
+    private var rightTurn = Heading(), forwardTurn = Heading()
+    init(stone: Bool = false) { self.stone = stone }
+    var steps: [String] { ["Покой","Вправо","К экрану","По часовой"]+(stone ? ["Ладонь"] : []) }
+    var hint: String { (stone ? Self.stoneHints : Self.puckHints)[step] }
+    var done: Bool { step == steps.count }
+    mutating func record(_ readings:[Reading], normal:V, heading: Heading = Heading()) throws {
         guard readings.count >= 15, !readings.contains(where: { $0.held }) else {
             throw CalError("Проверь связь и отпусти кнопку Triki. Повтори запись.")
         }
         let avg = readings.reduce(V.zero) { $0 + $1.tilt } / Double(readings.count)
+        let steady = readings.allSatisfy { magnitude($0.tilt-avg) < 2.4 }
         switch step {
         case 0:
             let peak = readings.map { magnitude($0.tilt) }.max()!
             let drift = readings.map { abs($0.twist) }.max()!
-            guard peak < 3, drift < 9 else { throw CalError("Шайба двигалась. Сбрось ноль и повтори.") }
+            guard peak < 3, drift < 9 else { throw CalError((stone ? "Камень двигался." : "Шайба двигалась.")+" Сбрось ноль и повтори.") }
             draft.normal = normal
             draft.rest = max(1.0,peak+0.6)
             draft.noise = max(2,drift+1.5)
         case 1,2:
-            guard (4...30).contains(magnitude(avg)), readings.allSatisfy({ magnitude($0.tilt-avg) < 2.4 }) else {
+            guard (4...30).contains(magnitude(avg)), steady else {
                 throw CalError("Удерживай наклон 4–30° неподвижно всю секунду.")
             }
-            if step == 1 { draft.right = avg }
+            if step == 1 { draft.right = avg; rightTurn = heading }
             else {
-                draft.forward = avg
+                draft.forward = avg; forwardTurn = heading
                 guard draft.valid() else { throw CalError("Оси слишком близки. Наклони строго к экрану.") }
             }
         case 3:
@@ -156,9 +186,82 @@ struct Wizard {
             let total = readings.reduce(0.0) { $0+abs($1.twist)*$1.dt }
             guard abs(net) > 9, abs(net) > 0.8*total else { throw CalError("Поверни по часовой во время записи, без возврата.") }
             draft.clockwise = net > 0 ? 1 : -1
+            // The sense of rotation is known now, so express both directions as they were at zero.
+            draft.right = rightTurn.straighten(draft.right,around:draft.normal,sense:draft.clockwise)
+            draft.forward = forwardTurn.straighten(draft.forward,around:draft.normal,sense:draft.clockwise)
+        case 4 where stone:
+            guard magnitude(avg) <= 8, steady else {
+                throw CalError("Ладонь наклоняет камень слишком сильно или он качается. Положи её легче и замри.")
+            }
+            draft.lean = heading.straighten(avg,around:draft.normal,sense:draft.clockwise)
         default: throw CalError("Начни калибровку заново.")
         }
         step += 1
+    }
+}
+
+/// How far a stone has been turned on the desk since its nose last faced the screen.
+struct Heading {
+    /// Degrees, in the sensor's own sense of rotation.
+    private(set) var turned = 0.0
+    /// Adds one sensor sample and returns what it added. Drift below the noise floor is ignored.
+    @discardableResult
+    mutating func add(rate: Double, period: Double, noise: Double) -> Double {
+        guard abs(rate) > noise else { return 0 }
+        turned += rate*period
+        return rate*period
+    }
+    /// Takes the turn out of a tilt, so that right stays right on the screen.
+    /// `sense` is the calibrated sign of a clockwise turn.
+    func straighten(_ tilt: V, around normal: V, sense: Double) -> V {
+        simd_quatd(angle:-sense*turned*radians,axis:normal).act(tilt)
+    }
+}
+
+/// Holding the button while turning a stone sets it straight without zooming,
+/// so the release that ends such a turn must not act.
+struct Clutch {
+    private var turned = 0.0
+    mutating func swallows(held: Bool, turned degrees: Double, click: Bool) -> Bool {
+        if held { turned += degrees; return false }
+        defer { turned = 0 }
+        return click && abs(turned) > 8
+    }
+}
+
+/// Commands stay off until the control has rested in neutral for a moment.
+struct Arming {
+    private(set) var armed = false
+    private var calm: Double?
+    private var blocked: Double?
+    private var told = false
+    /// True once, when the wait for neutral has gone on long enough to say so.
+    mutating func update(neutral: Bool, at time: Double) -> Bool {
+        if neutral {
+            let since = calm ?? time
+            calm = since; blocked = nil
+            armed = time-since > 0.16
+            return false
+        }
+        calm = nil
+        let since = blocked ?? time
+        blocked = since
+        guard !told, time-since > 1.5 else { return false }
+        told = true
+        return true
+    }
+}
+
+/// The sensor samples at a steady rate, about 104 Hz, but Bluetooth delivers samples in bursts.
+/// The period is therefore measured over the whole stream, not between arrivals.
+struct SampleClock {
+    private var start: Double?
+    private var count = 0
+    mutating func period(adding samples: Int, at time: Double) -> Double {
+        guard let first = start else { start = time; return 1.0/104 }
+        count += samples
+        let elapsed = time-first
+        return elapsed > 5 ? min(1.0/40,max(1.0/250,elapsed/Double(count))) : 1.0/104
     }
 }
 

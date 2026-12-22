@@ -21,7 +21,7 @@ struct Dial: View {
                 }
                 Circle().trim(from:0,to:min(1,abs(c.spin)/180)).stroke(foam,style:StrokeStyle(lineWidth:3,lineCap:.round))
                     .frame(width:224).scaleEffect(x:c.spin < 0 ? -1:1,y:1).rotationEffect(.degrees(-90))
-                Image(systemName:"chevron.up").font(.caption.bold()).offset(y:-80)
+                Image(systemName:"chevron.up").font(.caption.bold()).offset(y:-80).rotationEffect(.degrees(c.nose))
                 Circle().fill(foam.opacity(0.15)).frame(width:36)
                     .overlay(Circle().fill(c.ready ? foam:.gray).frame(width:16))
                     .offset(x:c.axes.x*88,y:-c.axes.y*88)
@@ -66,22 +66,28 @@ struct Main: View {
             if c.editing { Editor(c:c) } else { HStack(alignment:.top,spacing:24) {
                 Dial(c:c)
                 VStack(alignment:.leading,spacing:14) {
-                    Picker("Рука",selection:$c.grip) {
-                        ForEach(Grip.allCases,id:\.self) {g in Text(g.rawValue).tag(g)}
-                    }.pickerStyle(.segmented).disabled(c.wizard != nil)
-                    Text("Кнопка "+c.grip.side+" · Калибровка для каждой руки").font(.caption).foregroundStyle(.secondary)
+                    if !c.stone {
+                        Picker("Рука",selection:$c.grip) {
+                            ForEach(Grip.allCases,id:\.self) {g in Text(g.rawValue).tag(g)}
+                        }.pickerStyle(.segmented).disabled(c.wizard != nil)
+                        Text("Кнопка "+c.grip.side+" · Калибровка для каждой руки").font(.caption).foregroundStyle(.secondary)
+                    }
                     Picker("Корпус",selection:$c.mount) {
-                        Text("One").tag("One"); Text("v6").tag("v6"); Text("Другой").tag("Другой")
+                        Text("One").tag("One"); Text("v6").tag("v6"); Text("PALM D").tag("PALM D"); Text("Другой").tag("Другой")
                     }.pickerStyle(.segmented).disabled(c.wizard != nil)
+                    if c.stone {
+                        Text("Калибровка общая для обеих рук. Зажми кнопку и поверни камень, чтобы довернуть его без зума.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    }
                     if let w = c.wizard {
-                        Text("Калибровка  ·  \(w.step+1) из 4").foregroundStyle(.secondary)
+                        Text("Калибровка  ·  \(w.step+1) из \(w.steps.count)").foregroundStyle(.secondary)
                         HStack(spacing:5) {
-                            ForEach(0..<4) { i in Capsule().fill(i <= w.step ? sea:Color.secondary.opacity(0.2)).frame(height:4) }
+                            ForEach(0..<w.steps.count,id:\.self) { i in Capsule().fill(i <= w.step ? sea:Color.secondary.opacity(0.2)).frame(height:4) }
                         }
-                        Text(Wizard.steps[w.step]).font(.title.bold())
-                        Text(Wizard.hints[w.step]).frame(minHeight:44,alignment:.topLeading)
+                        Text(w.steps[w.step]).font(.title.bold())
+                        Text(w.hint).frame(minHeight:44,alignment:.topLeading).fixedSize(horizontal:false,vertical:true)
                         ProgressView(value:c.progress ?? 0).tint(sea)
-                        Text(!c.ready ? "Оставь шайбу в покое на секунду." : c.hint.isEmpty ? "Нажимай «Записать» мышью на Mac. Кнопку Triki оставь свободной." : c.hint)
+                        Text(!c.ready ? "Оставь "+c.thing+" в покое на секунду." : c.hint.isEmpty ? "Нажимай «Записать» мышью на Mac. Кнопку Triki оставь свободной." : c.hint)
                             .foregroundStyle(c.hint.isEmpty ? Color.secondary : Color.orange).frame(minHeight:52,alignment:.topLeading)
                         HStack {
                             Button(c.progress != nil ? "Запись…" : "Записать") { c.record() }
@@ -93,7 +99,7 @@ struct Main: View {
                         HStack {
                             Label(c.profile != nil ? "Профиль сохранён":"Калибровка",systemImage:c.profile != nil ? "checkmark.circle.fill":"scope").font(.headline)
                             Spacer()
-                            Button("Задать ноль") { c.zero() }.disabled(!c.live)
+                            Button("Задать ноль") { c.recenter() }.disabled(!c.live)
                         }
                         Text(c.status).foregroundStyle(.secondary).frame(minHeight:35,alignment:.topLeading)
                         Button(c.profile == nil ? "Начать калибровку":"Калибровать заново") { c.calibrate() }
