@@ -124,14 +124,18 @@ final class Outputs {
             event?.postToPid(pid)
         }
     }
-    private func scroll(_ value:Double,pid:pid_t) {
+    private func scroll(_ value:Double) {
         wheel += value
         let amount = Int32(wheel)
         if amount == 0 { return }
         wheel -= Double(amount)
-        CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:amount,wheel2:0,wheel3:0)?.postToPid(pid)
+        // Scrolling and dragging go through the window server, as a mouse's do:
+        // posted to a process they are often lost.
+        let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:amount,wheel2:0,wheel3:0)
+        if let point = CGEvent(source:nil)?.location { event?.location = point }
+        event?.post(tap:.cgSessionEventTap)
     }
-    private func drag(_ delta:SIMD2<Double>,pid:pid_t) {
+    private func drag(_ delta:SIMD2<Double>) {
         remainder += delta
         let dx = Int64(remainder.x), dy = Int64(remainder.y)
         guard dx != 0 || dy != 0, let start = CGEvent(source:nil)?.location else { return }
@@ -143,7 +147,7 @@ final class Outputs {
             event?.setIntegerValueField(.mouseEventDeltaX,value:x)
             event?.setIntegerValueField(.mouseEventDeltaY,value:y)
             event?.setIntegerValueField(.mouseEventClickState,value:1)
-            event?.postToPid(pid)
+            event?.post(tap:.cgSessionEventTap)
         }
         mouse(.rightMouseDown,start)
         let length = hypot(Double(dx),Double(dy))
@@ -163,8 +167,8 @@ final class Outputs {
         }
     }
     /// Orbits by so many points of drag, as the stone in the hand turns.
-    func orbit(_ points:SIMD2<Double>,context:Context,pid:pid_t) {
-        if context == .sculpt { drag(points,pid:pid) }
+    func orbit(_ points:SIMD2<Double>,context:Context) {
+        if context == .sculpt { drag(points) }
         else { setPan(false); bridge.send(["t":"axis","x":points.x,"y":points.y]) }
     }
     func action(_ action:Action,pid:pid_t)->String {
@@ -204,11 +208,11 @@ final class Outputs {
             if context == .cad {
                 setPan(false)
                 if d != 0 {bridge.send(["t":"zoom","d":d])}
-            } else {scroll(d*10,pid:pid)}
+            } else {scroll(d*10)}
         case .sculpt:
-            if delta != .zero {drag(delta,pid:pid)}
-            scroll(zoom*10,pid:pid)
-        case .scroll:scroll((axes.y*820-turn*3)*dt*gain,pid:pid)
+            if delta != .zero {drag(delta)}
+            scroll(zoom*10)
+        case .scroll:scroll((axes.y*820-turn*3)*dt*gain)
         case .timeline,.frame:
             if turn != 0 {lastTurn = time}
             let shuttle = tool == .timeline && abs(axes.x)>0.22 && time-lastTurn>0.25 ? axes.x*108 : 0

@@ -73,6 +73,7 @@ import simd
         print("PASS packets, 4 orientations, rest, axis rejection, directions, twist, persistence, button, timeout, jog and profiles")
         try stoneTests()
         try flightTests()
+        try menuTests()
         if CommandLine.arguments.contains("--bridge") {
             let bridge = Bridge()
             bridge.start()

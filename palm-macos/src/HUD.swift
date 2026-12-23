@@ -36,3 +36,43 @@ final class HUD {
         hide = work; DispatchQueue.main.asyncAfter(deadline:.now()+seconds,execute:work)
     }
 }
+/// The menu around the cursor: items on a ring, the picked one lit.
+struct Wheel:View {
+    let items:[Choice], pick:Int
+    var body:some View {
+        ZStack {
+            Circle().fill(Color(red:0.045,green:0.16,blue:0.15).opacity(0.95)).frame(width:308,height:308)
+            ForEach(items.indices,id:\.self) { i in
+                let angle = Double(i)/Double(items.count)*2*Double.pi
+                VStack(spacing:5) {
+                    Image(systemName:items[i].icon).font(.system(size:19,weight:.medium))
+                    Text(items[i].title).font(.system(size:11,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center)
+                }
+                .frame(width:86,height:60)
+                .background(i == pick ? sea : Color.white.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+                .offset(x:CGFloat(sin(angle))*104,y:CGFloat(-cos(angle))*104)
+            }
+            Text("Наклон\nи клик").font(.system(size:11)).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.65))
+        }.frame(width:320,height:320).foregroundStyle(.white)
+    }
+}
+final class RingHUD {
+    private var panel:NSPanel?
+    func show(_ items:[Choice],pick:Int) {
+        let p = panel ?? NSPanel(contentRect:NSRect(x:0,y:0,width:320,height:320),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        panel = p
+        p.isOpaque = false; p.backgroundColor = .clear; p.level = .floating
+        p.ignoresMouseEvents = true; p.hidesOnDeactivate = false; p.hasShadow = false
+        p.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
+        p.contentView = NSHostingView(rootView:Wheel(items:items,pick:pick))
+        if !p.isVisible { // it opens around the cursor and stays there
+            let pos = NSEvent.mouseLocation
+            let area = (NSScreen.screens.first(where:{$0.frame.contains(pos)}) ?? NSScreen.main)?.visibleFrame
+            var x = pos.x-160, y = pos.y-160
+            if let area { x = max(area.minX,min(x,area.maxX-320)); y = max(area.minY,min(y,area.maxY-320)) }
+            p.setFrameOrigin(NSPoint(x:x,y:y))
+            p.orderFrontRegardless()
+        }
+    }
+    func hide() { panel?.orderOut(nil) }
+}

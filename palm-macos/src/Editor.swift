@@ -26,12 +26,13 @@ struct Editor:View {
                 Text("Мёртвая зона · "+String(format:"%.1f°",c.prefs.dead)).font(.callout)
                 Slider(value:$c.prefs.dead,in:0.5...4,step:0.25)
                 Divider()
-                Toggle("Отклик Mac",isOn:$c.prefs.haptics)
+                Toggle("Щелчок трекпада",isOn:$c.prefs.haptics)
                 HStack {
                     Button("Режим") {c.pulse(.mode,test:true)}
                     Button("Действие") {c.pulse(.action,test:true)}
                 }.controlSize(.small)
-                Text("Тест на трекпаде Force Touch").font(.caption).foregroundStyle(.secondary)
+                Text("Чувствуется, только пока палец на трекпаде.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Toggle("Звук",isOn:Binding(get:{c.prefs.sound == true},set:{c.prefs.sound = $0}))
             }.frame(width:181)
             Divider()
             VStack(alignment:.leading,spacing:11) {
@@ -42,7 +43,9 @@ struct Editor:View {
                 if choice == .desktop {
                     Toggle("Включить во всех остальных приложениях",isOn:$c.prefs.desktop)
                 }
-                Text("Порядок переключения").font(.headline)
+                Text("Пункты меню").font(.headline)
+                Text("Отмеченные встают в меню по кругу, начиная сверху. Первый включён при входе в программу.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 ForEach(m.tools+choice.tools.filter{!m.tools.contains($0)},id:\.self) { t in
                     HStack {
                         Toggle("",isOn:Binding(get:{m.tools.contains(t)},set:{ on in
@@ -59,13 +62,14 @@ struct Editor:View {
                 }
                 Divider()
                 if c.stone && choice.spatial {
-                    Text("PALM D: клик берёт камень в руку. Клик из этого профиля переезжает на удержание 1,5 с, удержание остаётся на 0,6 с.")
+                    Text("PALM D: клик берёт камень в руку, удержание открывает меню. Действие ниже есть в меню, а в руке работает на удержании.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                } else {
+                    Picker("Меню открывает",selection:Binding(get:{m.tapCycles},set:{v in update{$0.tapCycles = v}})) {
+                        Text("Клик").tag(true); Text("Удержание 0,6 с").tag(false)
+                    }.pickerStyle(.segmented)
                 }
-                Picker("Смена режима",selection:Binding(get:{m.tapCycles},set:{v in update{$0.tapCycles = v}})) {
-                    Text("Клик").tag(true); Text("Удержание 0,6 с").tag(false)
-                }.pickerStyle(.segmented)
-                Picker(m.tapCycles ? "Удержание" : "Клик",selection:Binding(get:{m.action},set:{v in update{$0.action = v}})) {
+                Picker(c.stone && choice.spatial ? "Действие" : m.tapCycles ? "Удержание" : "Клик",selection:Binding(get:{m.action},set:{v in update{$0.action = v}})) {
                     ForEach(choice.actions,id:\.self){ a in Text(a.rawValue).tag(a) }
                 }
                 HStack {
@@ -73,16 +77,11 @@ struct Editor:View {
                     Text(String(format:"%.2f ×",m.speed)).monospacedDigit()
                 }
                 Spacer(minLength:0)
-                let tool = m.tools[c.index % m.tools.count]
-                Button {
-                    c.pulse(.mode)
-                    c.preview(tool.rawValue,choice.rawValue+" · "+tool.hint,tool.icon)
-                    c.index = (c.index+1)%m.tools.count
-                } label:{Label("Показать подсказку · "+tool.rawValue,systemImage:tool.icon)}
-                .buttonStyle(.borderedProminent).tint(sea).controlSize(.large)
-                Text("Проверка без Triki. Каждое нажатие показывает следующий режим. Команды не отправляются.").font(.callout).foregroundStyle(.secondary)
+                Button { c.previewRing(choice) } label:{Label("Показать меню",systemImage:"circle.grid.cross")}
+                    .buttonStyle(.borderedProminent).tint(sea).controlSize(.large)
+                Text("Проверка без Triki: меню появляется у курсора на три секунды.").font(.callout).foregroundStyle(.secondary)
             }.frame(width:430)
-        }.frame(height:506).tint(sea)
+        }.frame(height:580).tint(sea)
     }
 }
 struct Tray: View {

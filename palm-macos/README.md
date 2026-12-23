@@ -18,6 +18,14 @@ open PALM.app
 
 Connect Triki from the Sensor menu and calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
 
+## Menu at the cursor
+
+Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft and SculptForge a hold always opens it, and it also has the profile's action.
+
+The cursor, scrolling and clicks need «Универсальный доступ». After a rebuild, remove PALM from that list and add it again. Outside SolidCraft, SculptForge, video editors and chats, control is off until you turn it on under «Профили», «Рабочий стол».
+
+Triki's green light is switched on by the app while the button is down.
+
 ## PALM D pebble
 
 Choose **PALM D** as the enclosure («Корпус») and calibrate with the nose of the stone toward the screen. Calibration has five steps: rest, lean right, lean away, turn clockwise and rest your palm on the stone. One calibration serves both hands.
@@ -33,9 +41,9 @@ Choose **PALM D** as the enclosure («Корпус») and calibrate with the nos
 In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up and the model turns with it, one to one.
 
 - Turning the stone about the vertical turns the model, and tipping its top toward or away from you tilts the model. Rolling it sideways does nothing, because neither app can roll a view. How it sits in your fingers does not matter.
-- Hold the button to freeze the model while you take a new grip.
+- Hold the button and turn to take a new grip: the model stays still.
+- A still hold carries out the profile's action, such as fitting the model.
 - Click again and put the stone down. Desk control returns once it has rested there.
-- The click of the profile moves to a 1.5 s hold, and its 0.6 s hold stays where it was. With the default SolidCraft profile that means 0.6 s fits the model and 1.5 s switches to the next tool.
 - Pausing or leaving the app also ends it.
 
 «Скорость» in the profile sets how far the model turns. One to one in SolidCraft rests on about 0.46° for each point of motion, which has not been measured in the app.

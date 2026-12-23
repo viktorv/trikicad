@@ -130,11 +130,12 @@ func flightTests() throws {
     app.land()
     precondition(app.landing)
 
-    // Only a stone in a 3D app lifts on a click; its old click and hold move to longer presses.
+    // A stone in a 3D app has two gestures: a click lifts it, a hold opens the menu.
     var cad = Context.cad.defaults
-    precondition([0.2,1,2].map { cad.press($0,lifts:false) } == [.cycle,.act,.act],"desk gestures changed")
-    precondition([0.2,1,2].map { cad.press($0,lifts:true) } == [.lift,.act,.cycle],"3D gestures")
+    precondition([0.2,1,2].map { cad.press($0,lifts:false) } == [.menu,.act,.act],"desk gestures")
+    precondition([0.2,1,2].map { cad.press($0,lifts:true) } == [.lift,.menu,.menu],"3D gestures")
     cad.tapCycles = false
-    precondition([0.2,1,2].map { cad.press($0,lifts:true) } == [.lift,.cycle,.act],"3D gestures, swapped profile")
+    precondition([0.2,1,2].map { cad.press($0,lifts:false) } == [.act,.menu,.menu],"desk gestures, swapped profile")
+    precondition([0.2,1,2].map { cad.press($0,lifts:true) } == [.lift,.menu,.menu],"3D gestures, swapped profile")
     print("PASS flight: one to one about desk axes, drift, regrip, hold, click out and back, landing heading")
 }

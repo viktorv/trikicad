@@ -230,7 +230,7 @@ struct Heading {
 /// Holding the button while turning a stone sets it straight without zooming,
 /// so the release that ends such a turn must not act.
 struct Clutch {
-    private var turned = 0.0
+    private(set) var turned = 0.0
     mutating func swallows(held: Bool, turned degrees: Double, click: Bool) -> Bool {
         if held { turned += degrees; return false }
         defer { turned = 0 }

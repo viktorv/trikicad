@@ -47,6 +47,11 @@ struct Dial: View {
 struct Main: View {
     @ObservedObject var c:Controller
     func open(_ url:String) { if let url = URL(string:url) { NSWorkspace.shared.open(url) } }
+    func askAccess() {
+        let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
             HStack(spacing:12) {
@@ -66,6 +71,14 @@ struct Main: View {
             if c.editing { Editor(c:c) } else { HStack(alignment:.top,spacing:24) {
                 Dial(c:c)
                 VStack(alignment:.leading,spacing:14) {
+                    if !c.trusted {
+                        VStack(alignment:.leading,spacing:5) {
+                            Label("Нет «Универсального доступа»: курсор, прокрутка и клики не работают.",systemImage:"exclamationmark.triangle.fill")
+                                .font(.callout.weight(.semibold)).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+                            Text("Если PALM уже есть в списке, удали его кнопкой «−» и добавь заново.").font(.caption).foregroundStyle(.secondary)
+                            Button("Открыть настройки доступа") { askAccess() }
+                        }
+                    }
                     if !c.stone {
                         Picker("Рука",selection:$c.grip) {
                             ForEach(Grip.allCases,id:\.self) {g in Text(g.rawValue).tag(g)}
@@ -76,7 +89,7 @@ struct Main: View {
                         Text("One").tag("One"); Text("v6").tag("v6"); Text("PALM D").tag("PALM D"); Text("Другой").tag("Другой")
                     }.pickerStyle(.segmented).disabled(c.wizard != nil)
                     if c.stone {
-                        Text("Калибровка общая для обеих рук. Зажми кнопку и поверни камень, чтобы довернуть его без зума. В SolidCraft и SculptForge клик поднимает камень в руку: модель поворачивается вместе с ним, второй клик возвращает на стол. Удержание 0,6 с: действие клавиши из профиля, 1,5 с: следующий режим.")
+                        Text("Калибровка общая для обеих рук. Зажми кнопку и поверни камень, чтобы довернуть его без зума. В SolidCraft и SculptForge клик поднимает камень в руку, второй клик возвращает на стол, удержание открывает меню.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     if let w = c.wizard {
@@ -126,11 +139,7 @@ struct Main: View {
                 Label(c.bridgeStatus,systemImage:"cube")
                 Spacer()
                 Button("Handy") { NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications/Handy.app")) }
-                Button(c.trusted ? "Универсальный доступ ✓":"Универсальный доступ…") {
-                    let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-                    _ = AXIsProcessTrustedWithOptions(opts)
-                    open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-                }
+                Button(c.trusted ? "Универсальный доступ ✓":"Универсальный доступ…") { askAccess() }
                 Button { open("x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") } label: { Image(systemName:"antenna.radiowaves.left.and.right") }.help("Настройки Bluetooth")
             }.font(.callout).foregroundStyle(.secondary)
         }.padding(24).frame(width:724).fixedSize(horizontal:false,vertical:true).background(Color(nsColor:.windowBackgroundColor))

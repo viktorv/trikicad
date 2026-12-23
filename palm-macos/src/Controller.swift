@@ -24,6 +24,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var selected = [Context:Tool]()
     private let hud = HUD()
     func pulse(_ event:Feedback, test:Bool = false) {
+        if prefs.sound == true { NSSound(named:event == .mode ? "Tink" : "Pop")?.play() }
         guard test || prefs.haptics else {return}
         NSHapticFeedbackManager.defaultPerformer.perform(event == .mode ? .alignment : .levelChange, performanceTime:.now)
     }
@@ -59,6 +60,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private let service = CBUUID(string:"6e400001-b5a3-f393-e0a9-e50e24dcca9e")
     private let input = CBUUID(string:"6e400003-b5a3-f393-e0a9-e50e24dcca9e")
     private let output = CBUUID(string:"6e400002-b5a3-f393-e0a9-e50e24dcca9e")
+    // Triki's green light. It stays dark while streaming unless the host switches it.
+    private let lamp = CBUUID(string:"6e400004-b5a3-f393-e0a9-e50e24dcca9e")
     private var started = 0.0, last = 0.0, lastUI = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private var motion = Motion()
@@ -74,6 +77,17 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var air: Air?
     private var flightApp: pid_t = -1
     private var flightContext = Context.cad
+    /// The menu around the cursor, while it is open.
+    private struct OpenRing {
+        let items:[Choice]; var ring:Ring; let context:Context, app:pid_t
+        var touched:Double
+        var released:Bool // false while the press that opened it is still down
+    }
+    private var radial:OpenRing?
+    private var hold = Hold()
+    private let wheel = RingHUD()
+    private var led:CBCharacteristic?
+    private var lit = false
     private var timer: Timer?
     // The stone is mirror-symmetric, so both hands share one calibration.
     private var key: String { "calibration."+(peripheral?.identifier.uuidString ?? "-")+"."+mount+(stone ? "" : "."+grip.rawValue) }
@@ -96,6 +110,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         // Landing, a reset or a break in the stream ends a flight; the turn followed so far counts.
         if let flight = air { heading = flight.heading }
         air = nil; flying = false
+        radial = nil; wheel.hide()
         pid = -1; disarm()
         detail = ""
         motion = Motion(); clutch = Clutch()
@@ -142,7 +157,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func stop(_ message: String = "Нет подключения") {
         active = false; central?.stopScan()
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
-        peripheral = nil; rx = nil; profile = nil
+        peripheral = nil; rx = nil; led = nil; lit = false; profile = nil
         decoder = Decoder(); last = 0; live = false; cancel(); recenter()
         link = message; detail = ""; target = ""; status = "Подключи Triki и оставь "+thing+" в покое на секунду."
     }
@@ -185,11 +200,12 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func peripheral(_ p:CBPeripheral,didDiscoverServices error:Error?) {
         guard p === peripheral else { return }
         guard let s = p.services?.first(where:{$0.uuid == service}) else { stop("Сервис Triki не найден"); return }
-        p.discoverCharacteristics([input,output],for:s)
+        p.discoverCharacteristics([input,output,lamp],for:s)
     }
     func peripheral(_ p:CBPeripheral,didDiscoverCharacteristicsFor s:CBService,error:Error?) {
         guard p === peripheral else { return }
         rx = s.characteristics?.first(where:{$0.uuid == output})
+        led = s.characteristics?.first(where:{$0.uuid == lamp}) // optional: control works without it
         guard rx != nil, let tx = s.characteristics?.first(where:{$0.uuid == input}) else { stop("Не найдены каналы датчика"); return }
         p.setNotifyValue(true,for:tx)
     }
@@ -199,7 +215,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         p.writeValue(Data([0x20,0x10,0,0xD0,7,0x68,0,3]),for:rx,type:rx.properties.contains(.write) ? .withResponse : .withoutResponse)
     }
     func peripheral(_ p:CBPeripheral,didWriteValueFor c:CBCharacteristic,error:Error?) {
-        if p === peripheral && error != nil { stop("Ошибка запуска датчика") }
+        if p === peripheral && c.uuid == output && error != nil { stop("Ошибка запуска датчика") }
     }
     func peripheral(_ p:CBPeripheral,didUpdateValueFor c:CBCharacteristic,error:Error?) {
         guard p === peripheral, c.uuid == input, let data = c.value, error == nil else { return }
@@ -212,12 +228,18 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let step = min(0.02,max(0,t-last)/Double(frames.count))
         last = t
         for (i,s) in frames.enumerated() {
+            if s.held != lit { light(s.held) }
             process(s,t-step*Double(frames.count-i-1))
         }
     }
     /// Commands go to this app: it has a profile and the chosen mode allows it.
     private func allows(_ id:String) -> Bool { mode == .automatic || (mode != .monitor && mode == Mode.forApp(id)) }
     private func lifts(_ context:Context) -> Bool { stone && context.spatial && (trusted || context == .cad) }
+    private func light(_ on:Bool) {
+        lit = on
+        guard let p = peripheral, let led else { return }
+        p.writeValue(Data([on ? 1 : 0]),for:led,type:led.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
+    }
     private func lift(_ a:Alignment,context:Context,app:pid_t) {
         air = Air(a,heading:heading,bias:motion.bias)
         flightApp = app; flightContext = context; flying = true
@@ -227,20 +249,60 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         status = "Камень в руке · клик, чтобы вернуть на стол."
         toast("Камень в руке","Модель поворачивается вместе с ним","hand.raised")
     }
-    /// A press that was not spent on lifting: the profile's own action or its next tool.
-    private func act(_ press:Press,tool:Tool,context:Context,app:pid_t) {
-        let m = prefs.map(context)
-        if press == .cycle {
-            let next = m.next(tool)
-            if next != tool {pulse(.mode)}
-            selected[context] = next; if !flying {currentTool = next.rawValue}
-            toast(next.rawValue,context.rawValue+" · "+next.hint,next.icon)
-        } else if m.action != .none {
-            let allowed = trusted || m.action == .dictate || m.action == .fit
-            let result = allowed ? outputs.action(m.action,pid:app) : "Нужен универсальный доступ"
-            if allowed && (result == m.action.rawValue || result == "Команда диктовки передана Handy") {pulse(.action)}
-            detail = result
-            toast(result,context.rawValue+" · "+tool.rawValue,tool.icon)
+    private func carryOut(_ action:Action,tool:Tool,context:Context,app:pid_t) {
+        guard action != .none else { return }
+        let allowed = trusted || action == .dictate || action == .fit
+        let result = allowed ? outputs.action(action,pid:app) : "Нужен универсальный доступ"
+        if allowed && (result == action.rawValue || result == "Команда диктовки передана Handy") {pulse(.action)}
+        detail = result
+        toast(result,context.rawValue+" · "+tool.rawValue,tool.icon)
+    }
+    private func openRing(_ tool:Tool,context:Context,app:pid_t,holding:Bool,at t:Double) {
+        let items = Choice.list(prefs.map(context),lifts:lifts(context))
+        guard items.count > 1 else { return }
+        let ring = Ring(count:items.count,current:items.firstIndex(of:.tool(tool)) ?? 0)
+        radial = OpenRing(items:items,ring:ring,context:context,app:app,touched:t,released:!holding)
+        pulse(.mode)
+        status = "Меню · наклони к пункту и кликни."
+        wheel.show(items,pick:ring.pick)
+    }
+    private func closeRing() {
+        guard radial != nil else { return }
+        radial = nil; wheel.hide(); disarm()
+    }
+    /// While the menu is open, tilting picks, a click takes the pick and another hold closes.
+    private func steer(_ reading:Reading,_ axes:SIMD2<Double>,_ t:Double) {
+        guard var r = radial else { return }
+        // A press jolts the stone, so the pick holds still while the button is down.
+        if reading.held { r.touched = t; radial = r; return }
+        if !r.released { r.released = true; radial = r; return }
+        if let duration = reading.click {
+            let item = r.items[r.ring.pick]
+            closeRing()
+            guard duration < 0.6 else { return }
+            let tool = selected[r.context] ?? prefs.map(r.context).tools[0]
+            switch item {
+            case .tool(let next):
+                if next != tool {pulse(.mode)}
+                selected[r.context] = next; currentTool = next.rawValue
+                toast(next.rawValue,r.context.rawValue+" · "+next.hint,next.icon)
+            case .action(let action): carryOut(action,tool:tool,context:r.context,app:r.app)
+            }
+            return
+        }
+        let before = r.ring.pick
+        r.ring.tilt(axes)
+        if simd_length(axes) > 0.15 { r.touched = t }
+        radial = r
+        if r.ring.pick != before { wheel.show(r.items,pick:r.ring.pick); pulse(.mode) }
+        if t-r.touched > 8 { closeRing() }
+    }
+    /// The menu without a Triki, to look at from the profile editor.
+    func previewRing(_ context:Context) {
+        guard radial == nil else { return }
+        wheel.show(Choice.list(prefs.map(context),lifts:stone && context.spatial),pick:0)
+        DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in
+            if self?.radial == nil { self?.wheel.hide() }
         }
     }
     /// Samples of a lifted stone. It may be tipped any way, so they bypass the desk's motion filter.
@@ -265,9 +327,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         switch event {
         case .none: break
         case .drag(let points):
-            if stays { outputs.orbit(points*(gain*m.speed),context:context,pid:flightApp) }
-        case .hold(let duration):
-            if stays { act(m.press(duration,lifts:true),tool:selected[context] ?? m.tools[0],context:context,app:flightApp) }
+            if stays { outputs.orbit(points*(gain*m.speed),context:context) }
+        case .hold:
+            if stays { carryOut(m.action,tool:selected[context] ?? m.tools[0],context:context,app:flightApp) }
         case .down: zero()
         }
     }
@@ -286,6 +348,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let noise = wizard?.draft.noise ?? profile?.noise ?? 2
         let step = stone ? heading.add(rate:reading.yaw,period:period,noise:noise) : 0
         let setStraight = clutch.swallows(held:reading.held,turned:step,click:reading.click != nil)
+        let longPress = hold.reached(0.6,held:reading.held,turned:clutch.turned,at:t)
         var vector = SIMD2<Double>.zero
         var turn = reading.twist
         if let a = profile, valid {
@@ -305,7 +368,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
         func wait(_ message:String) {
             if status != message { status = message }
-            disarm()
+            closeRing(); disarm()
         }
         guard valid else { wait(profile == nil ? "Нужна калибровка для этого корпуса." : "Датчик переустановлен. Проверь ноль или повтори калибровку."); return }
         guard !paused else { wait("Пауза · команды отключены"); return }
@@ -316,13 +379,19 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
               allows(id) else {
             pid = -1
             if currentTool != "Монитор" {currentTool = "Монитор"}
-            wait(mode == .monitor ? "Монитор · команды отключены" : "Перейди в нужное приложение для управления."); return
+            let off = !prefs.desktop && !id.isEmpty && id != Bundle.main.bundleIdentifier && Context.match(id) == .desktop
+            wait(mode == .monitor ? "Монитор · команды отключены" : off ? "В этой программе управление выключено: «Профили», «Рабочий стол»." : "Перейди в нужное приложение для управления."); return
         }
         let m = prefs.map(context)
         let tool = selected[context] ?? m.tools[0]
         if pid != current {
-            disarm(); pid = current; currentTool = tool.rawValue
+            closeRing(); disarm(); pid = current; currentTool = tool.rawValue
             toast(tool.rawValue,context.rawValue+" · "+tool.hint,tool.icon)
+        }
+        if radial != nil {
+            // Turning a held stone sets it straight, so it is not a menu gesture.
+            if setStraight || (reading.held && abs(clutch.turned) > 8) { closeRing() }
+            else { steer(reading,vector,t); return }
         }
         if !arming.armed {
             let neutral = vector == .zero && turn == 0 && !reading.held && reading.click == nil
@@ -334,21 +403,34 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if !arming.armed {return}
             status = "Управление включено."
         }
-        guard !reading.held else {return}
+        if reading.held {
+            // The menu opens while the button is still down, so the wait can be seen.
+            if longPress && m.press(0.6,lifts:lifts(context)) == .menu { openRing(tool,context:context,app:current,holding:true,at:t) }
+            return
+        }
         if let duration = reading.click {
             defer {disarm()}
             if setStraight {
                 detail = "Камень довёрнут, команда не отправлена."
                 toast("Камень довёрнут","Команда не отправлена","arrow.clockwise")
             } else {
-                let press = m.press(duration,lifts:lifts(context))
-                if press == .lift, let a = profile { lift(a,context:context,app:current) }
-                else { act(press,tool:tool,context:context,app:current) }
+                switch m.press(duration,lifts:lifts(context)) {
+                case .lift: if let a = profile { lift(a,context:context,app:current) }
+                case .menu: openRing(tool,context:context,app:current,holding:false,at:t)
+                case .act: carryOut(m.action,tool:tool,context:context,app:current)
+                }
             }
             return
         }
         let native = context == .cad && tool != .pointer
-        guard trusted || native else {return}
+        guard trusted || native else {
+            let warning = "Нет «Универсального доступа»: курсор и прокрутка не работают."
+            if status != warning {
+                status = warning
+                toast("Нужен «Универсальный доступ»","Без него курсор и прокрутка не работают","exclamationmark.triangle")
+            }
+            return
+        }
         outputs.move(tool,context:context,pid:current,axes:vector,turn:turn,dt:reading.dt,gain:gain*m.speed,time:t)
     }
 }
