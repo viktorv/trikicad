@@ -83,6 +83,8 @@ struct Pose {
         }
         return V(turn,tip,atan2(across,along))/radians
     }
+    /// Where the nose points, if the stone rests within so many degrees of level.
+    func resting(within degrees: Double) -> Heading? { angle(up,stone.up) < degrees ? heading : nil }
     /// How far the stone is turned on the desk, for steering after it lands.
     var heading: Heading {
         let now = right-stone.up*simd_dot(right,stone.up)

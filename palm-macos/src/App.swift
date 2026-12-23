@@ -35,6 +35,13 @@ struct StonePicture: View {
 }
 struct Dial: View {
     @ObservedObject var c: Controller
+    /// What the drawing says in words: the model's side while in the hand, else where the nose points.
+    private var label: String {
+        guard let pose = c.shown else { return "Подключи и откалибруй, чтобы камень ожил." }
+        if c.flying { return "В руке · вид модели: "+Face.seen(pose.view).rawValue }
+        let turned = c.nose - (c.nose/360).rounded()*360
+        return abs(turned) < 10 ? "На столе · нос к экрану" : String(format:"На столе · нос повёрнут на %.0f° %@",abs(turned),turned > 0 ? "вправо" : "влево")
+    }
     var body: some View {
         VStack(spacing:16) {
             HStack {
@@ -63,7 +70,7 @@ struct Dial: View {
                 }
             }.frame(width:228,height:228)
             if c.stone {
-                Text(c.shown.map { "Вид модели: "+Face.seen($0.view).rawValue } ?? "Подключи и откалибруй, чтобы камень ожил.")
+                Text(label)
                     .font(.headline).frame(maxWidth:.infinity)
             }
             HStack {

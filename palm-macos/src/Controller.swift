@@ -274,6 +274,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         var pose = tracked ?? Pose(a,heading:heading)
         pose.update(s,bias:motion.bias,period:period)
         tracked = pose
+        // Adding up the turn on the desk misses whatever happens while the stone is lifted or
+        // tipped far, so each time it rests the followed pose says where the nose points.
+        if wizard == nil, let nose = pose.resting(within:a.reach) { heading = nose }
         show(pose,t)
     }
     private func carryOut(_ action:Action,tool:Tool,context:Context,app:pid_t) {

@@ -32,7 +32,7 @@ Turning zooms while orbiting and while panning. After a click, control resumes a
 
 Choose **PALM D** as the enclosure («Корпус») and calibrate with the nose of the stone toward the screen. Calibration has five steps: rest, lean right, lean away, turn clockwise and rest your palm on the stone. One calibration serves both hands.
 
-- Directions stay fixed to the screen while you turn the stone. The turn is added up from the gyroscope and can drift. Point the nose at the screen and press «Задать ноль» to reset it.
+- Directions stay fixed to the screen while you turn the stone, also after it was lifted or flipped: the app follows the stone all the time and takes the nose direction from that whenever it rests. The turn comes from the gyroscope and can drift. Point the nose at the screen and press «Задать ноль» to reset it.
 - Hold the button and turn the stone to set it straight without zooming. The release then does nothing.
 - Everything between flat and the lean of your resting palm (up to 14°), and a fifth beyond it, is neutral, so neither resting nor lifting the hand steers. A push away from you therefore starts once the stone has passed flat.
 - A zero taken with your hand on the stone keeps the calibrated flat. So does any zero within 9° of it, or within 5° more than your palm's lean if that is larger.

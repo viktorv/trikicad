@@ -249,6 +249,23 @@ func flightTests() throws {
         precondition(solid.off(air.pose) < 1.5,"after waiting: off by \(solid.off(air.pose))")
     }
 
+    // Lifted and turned without a click, or flipped and put back, the stone's nose is still known,
+    // so a push to the right still steers right.
+    do {
+        var carried = Held()
+        var follower = start(carried)
+        carried.run(&follower)
+        carried.run(&follower,V(90,0,0)) // top toward you
+        precondition(follower.pose.resting(within:9) == nil,"a stone held on end does not say where its nose is")
+        carried.run(&follower,V(0,0,90))
+        carried.run(&follower,V(0,-90,0)) // level again, turned a quarter counterclockwise
+        carried.run(&follower,seconds:2)
+        let nose = follower.pose.resting(within:9)!
+        precondition(abs(nose.turned-90) < 1,"after carrying it round the nose reads \(nose.turned)")
+        let push = nose.straighten(carried.right * -8,around:V(0,0,1),sense:-1)
+        precondition(magnitude(push-V(8,0,0)) < 0.3,"a push right reads \(push)")
+    }
+
     // Tilting on the desk never asks SolidCraft for more than it takes, and keeps the direction.
     let fast = Air.within(SIMD2(4.6,-2.3),dt:0.01)
     precondition(abs(fast.x-2.4) < 1e-9 && abs(fast.y+1.2) < 1e-9,"capped to \(fast)")
