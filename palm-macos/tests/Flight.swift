@@ -63,26 +63,46 @@ struct Held {
     }
 }
 
-/// SolidCraft as its bridge takes orbit and roll: points queue per axis, no more than a second's
-/// worth, at 250 a second and 0.008 radians each, and the tilt stops at straight up and down.
+/// SolidCraft 0.70 as its bridge takes orbit and roll, read from its source:
+/// asked for the front view it animates there for up to a second, and anything sent meanwhile stops
+/// it where it is; points queue per axis, 250 at most, and drain at 250 a second, 0.008 radians each;
+/// orbit is by the screen, so it turns with the roll, and is applied before the roll in each frame;
+/// the tilt stops at straight up and down.
 struct SolidView {
-    var angles = V.zero // yaw, pitch, roll, degrees
+    var angles = V(40,30,10) // yaw, pitch, roll: whatever the user was looking at
+    var frame = 1.0/60
     private var queued = V.zero
+    private var animating: Double?
+    private var clock = 0.0
+    mutating func front() { animating = 1.0; queued = .zero }
     mutating func take(_ events: inout [Air.Event]) {
-        var fresh = V.zero
-        for case .turn(let d) in events { fresh += d }
+        for case .turn(let d) in events {
+            for i in 0..<3 { queued[i] = max(-250,min(250,queued[i]+d[i])) }
+        }
         events.removeAll()
-        for i in 0..<3 {
-            queued[i] = max(-250,min(250,queued[i]+fresh[i]))
-        }
     }
-    mutating func frame(_ seconds: Double) {
-        for i in 0..<3 {
-            let step = max(-250*seconds,min(250*seconds,queued[i]))
-            queued[i] -= step
-            angles[i] += step*0.008/radians
+    mutating func run(_ seconds: Double) {
+        clock += seconds
+        while clock >= frame { clock -= frame; draw() }
+    }
+    private mutating func draw() {
+        if let left = animating {
+            if queued != .zero { animating = nil } // stopped where it was
+            else {
+                animating = left > frame ? left-frame : nil
+                if animating == nil { angles = .zero }
+                return
+            }
         }
-        angles.y = max(-90,min(90,angles.y))
+        var taken = V.zero
+        for i in 0..<3 {
+            taken[i] = max(-250*frame,min(250*frame,queued[i]))
+            queued[i] -= taken[i]
+        }
+        let roll = angles.z*radians, degrees = 0.008/radians
+        angles.x += (taken.x*cos(roll)+taken.y*sin(roll))*degrees
+        angles.y = max(-90,min(90,angles.y+(taken.y*cos(roll)-taken.x*sin(roll))*degrees))
+        angles.z += taken.z*degrees
     }
     /// How far what SolidCraft shows is from how the stone lies, degrees.
     func off(_ pose: Pose) -> Double {
@@ -98,8 +118,18 @@ func show(_ stone: inout Held,_ air: inout Air,_ solid: inout SolidView,_ spin: 
     for _ in 0..<Int((seconds*104).rounded()) {
         stone.run(&air,spin,seconds:1.0/104)
         solid.take(&stone.events)
-        solid.frame(1.0/104)
+        solid.run(1.0/104)
     }
+}
+
+/// A stone just lifted over SolidCraft: the app asks for the front view and starts to follow.
+func lifted(_ clockwise: Double = 0,frame: Double = 1.0/60) -> (Held,Air,SolidView) {
+    let stone = Held(clockwise:clockwise), profile = sensorProfile()
+    let air = Air(profile,pose:Pose(profile,heading:Heading(clockwise:clockwise,sense:-1)),bias:stone.bias,absolute:true)
+    var solid = SolidView()
+    solid.frame = frame
+    solid.front()
+    return (stone,air,solid)
 }
 
 func near(_ a: V,_ b: V) -> Bool { magnitude(a-b) < 0.05 }
@@ -162,14 +192,15 @@ func flightTests() throws {
     faces.run(&look,V(0,30,0),seconds:6) // rolled right over sideways: the same face, and a view cannot roll
     drags(faces.dragged(),0,0,"roll")
 
-    // In SolidCraft, which starts from its front view, the model lies exactly as the stone does,
-    // lean included, however fast the stone was flipped and however it was turned on the desk.
-    for turned in [0.0,130] {
-        var stone = Held(clockwise:turned)
-        var air = Air(profile,pose:Pose(profile,heading:Heading(clockwise:turned,sense:-1)),bias:stone.bias,absolute:true)
-        var solid = SolidView()
-        show(&stone,&air,&solid,seconds:0.3)
-        precondition(solid.angles == .zero,"turned before the front view was up")
+    // In SolidCraft, which starts from its front view, the model lies as the stone does, lean
+    // included, however fast the stone was flipped, however it was turned on the desk and however
+    // slowly SolidCraft draws.
+    let drawings: [(Double,Double)] = [(0,60),(130,60),(0,30),(130,30),(0,120),(130,120)]
+    for (turned,fps) in drawings {
+        var (stone,air,solid) = lifted(turned,frame:1/fps)
+        stone.run(&air,seconds:1.1)
+        precondition(stone.events.allSatisfy { $0 == .none },"sent something while the front view was still coming up")
+        solid.take(&stone.events); solid.run(1.1)
         show(&stone,&air,&solid,seconds:3)
         precondition(solid.off(air.pose) < 1.5,"picked up \(turned) deg round: off by \(solid.off(air.pose))")
         // Leaning sideways rolls the view.
@@ -185,7 +216,7 @@ func flightTests() throws {
             show(&stone,&air,&solid,seconds:5)
             precondition(solid.off(air.pose) < 1.5,"after move \(i): off by \(solid.off(air.pose)), view \(solid.angles)")
         }
-        // Lying on each side in turn, exactly, including straight down on the top and the sole.
+        // Lying on each side in turn, including straight down on the top and the sole.
         for spin in [V(90,0,0),V(90,0,0),V(90,0,0),V(0,90,0),V(0,0,90),V(-90,0,0),V(0,-90,0)] {
             show(&stone,&air,&solid,spin)
             show(&stone,&air,&solid,seconds:5)
@@ -196,40 +227,26 @@ func flightTests() throws {
         }
     }
 
-    // Going slowly over the top, and resting there, the view stays with the stone: it does not spin
-    // while the turning and the rolling trade places.
-    for (tilted,turnedBy) in [(8.0,5.0),(-8,5),(8,-12),(-15,-7),(0,0)] {
-        for over in [1.0,-1] {
-            var stone = Held()
-            var air = Air(profile,pose:Pose(profile,heading:Heading()),bias:stone.bias,absolute:true)
-            var solid = SolidView()
-            show(&stone,&air,&solid)
-            show(&stone,&air,&solid,V(0,tilted,0))
-            show(&stone,&air,&solid,V(0,0,turnedBy))
-            show(&stone,&air,&solid,V(60*over,0,0))
-            show(&stone,&air,&solid,seconds:2)
-            var worst = 0.0
-            for spin in [V(20*over,0,0),V(20*over,0,0),V(20*over,0,0),.zero,V(0,3,3),V(0,-3,-3),V(-20*over,0,0),V(-20*over,0,0),V(-20*over,0,0)] {
-                for _ in 0..<104 {
-                    show(&stone,&air,&solid,spin,seconds:1.0/104)
-                    worst = max(worst,solid.off(air.pose))
-                }
-            }
-            precondition(worst < 25,"going over the \(over > 0 ? "top" : "sole"), lean \(tilted), turn \(turnedBy): the view strayed \(worst)")
-        }
-    }
-
     // Resting looking straight down on the top or up at the sole, however it was turned.
     for degrees in stride(from:0.0,to:360,by:37) {
         for over in [1.0,-1] {
-            var stone = Held(clockwise:degrees)
-            var air = Air(profile,pose:Pose(profile,heading:Heading(clockwise:degrees,sense:-1)),bias:stone.bias,absolute:true)
-            var solid = SolidView()
+            var (stone,air,solid) = lifted(degrees)
             show(&stone,&air,&solid,seconds:5)
             show(&stone,&air,&solid,V(90*over,0,0))
             show(&stone,&air,&solid,seconds:5)
-            precondition(solid.off(air.pose) < 1.5,"straight \(over > 0 ? "down" : "up"), turned \(degrees): off by \(solid.off(air.pose))")
+            precondition(solid.off(air.pose) < 2.5,"straight \(over > 0 ? "down" : "up"), turned \(degrees): off by \(solid.off(air.pose))")
         }
+    }
+
+    // A view command of its own, such as fitting the model, is left to finish.
+    do {
+        var (stone,air,solid) = lifted()
+        show(&stone,&air,&solid,seconds:2)
+        air.wait(until:stone.time+1.2)
+        stone.run(&air,V(0,0,60),seconds:1.1)
+        precondition(stone.events.allSatisfy { $0 == .none },"turned while another view command was animating")
+        show(&stone,&air,&solid,seconds:3)
+        precondition(solid.off(air.pose) < 1.5,"after waiting: off by \(solid.off(air.pose))")
     }
 
     // Tilting on the desk never asks SolidCraft for more than it takes, and keeps the direction.

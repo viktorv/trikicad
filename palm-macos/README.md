@@ -43,8 +43,10 @@ Choose **PALM D** as the enclosure («Корпус») and calibrate with the nos
 In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up and the model turns with it, one to one.
 
 - The view is worked out from how the stone lies, not added up from its movements, so bringing the stone back brings the view back.
-- SolidCraft is first asked for its front view. From then on the model lies as the stone does, sideways lean included: the stone resting with its nose to the screen is the front view, its sole toward you is the bottom view.
-- SolidCraft takes at most 250 points a second on each axis, about 110°. After a fast flip the model catches up.
+- SolidCraft is first asked for its front view, which takes about a second. From then on the model lies as the stone does: the stone resting with its nose to the screen is the front view, its sole toward you is the bottom view.
+- Turning and tipping follow as you move. A sideways lean, and the upright of a view after a flip, follow when the stone slows down: SolidCraft orbits by the screen, so rolling and orbiting at once would leave the view askew for good.
+- SolidCraft takes at most 250 points a second on each axis, about 115°, and drops the rest. After a fast flip the model catches up.
+- SolidCraft ignores orbit while a sketch is being edited face on.
 - SculptForge takes no roll and is not sent to a known view: there the view moves on from where it was, and sideways lean does nothing.
 - The view holds still while the button is down, so a click does not shake it.
 - A still hold opens the menu. Tip the stone toward an item and click. Picking a tool sends the stone back to the desk; «Вписать модель» keeps it in the hand.

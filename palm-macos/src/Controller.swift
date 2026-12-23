@@ -360,6 +360,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             let item = steer(Reading(held:flight.down,click:click),flight.tilt,t)
             // A tool works on the desk, so picking one sends the stone there.
             if case .tool? = item { picked = item; flight.land() }
+            // Fitting animates, and turning meanwhile would stop it halfway.
+            if case .action(.fit)? = item { flight.wait(until:t+Air.viewSettles) }
         }
         if radial == nil {
             if flight.menu { flight.closeMenu(); status = Self.inHand }
