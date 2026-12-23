@@ -22,7 +22,7 @@ Connect Triki from the Sensor menu and calibrate at rest, right tilt, forward ti
 
 Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft and SculptForge a hold always opens it, and it also has the profile's action.
 
-The cursor, scrolling and clicks need «Универсальный доступ». After a rebuild, remove PALM from that list and add it again. Outside SolidCraft, SculptForge, video editors and chats, control is off until you turn it on under «Профили», «Рабочий стол».
+The cursor, scrolling and clicks need «Универсальный доступ». With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named «PALM Local» (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, SculptForge, video editors and chats, control is off until you turn it on under «Профили», «Рабочий стол».
 
 Triki's green light is switched on by the app while the button is down.
 
