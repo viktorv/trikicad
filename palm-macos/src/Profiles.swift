@@ -19,12 +19,13 @@ enum Tool:String,CaseIterable,Codable {
         case .sculpt:return "cube"
         }
     }
+    var zoomsOnTurn:Bool { self == .orbit || self == .pan }
     var hint:String {
         switch self {
         case .pointer:return "Наклон задаёт скорость курсора"
         case .scroll:return "Наклон вперёд и назад или поворот"
         case .orbit:return "Наклон вращает модель, поворот меняет масштаб"
-        case .pan:return "Наклон перемещает камеру"
+        case .pan:return "Наклон перемещает камеру, поворот меняет масштаб"
         case .zoom:return "Наклон вперёд приближает модель"
         case .timeline:return "Наклон вбок или поворот листает кадры"
         case .frame:return "Только поворот, наклон отключён"

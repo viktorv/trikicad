@@ -174,10 +174,26 @@ func stoneTests() throws {
     var arming = Arming()
     precondition(!arming.update(neutral:false,at:10) && !arming.armed)
     precondition(!arming.update(neutral:false,at:11))
-    precondition(arming.update(neutral:false,at:11.6), "a long wait was not reported")
-    precondition(!arming.update(neutral:false,at:14), "the wait was reported twice")
-    precondition(!arming.update(neutral:true,at:15) && !arming.armed)
-    precondition(!arming.update(neutral:true,at:15.2) && arming.armed)
+    precondition(!arming.update(neutral:false,at:12.5), "reported a wait of under 3 s")
+    precondition(arming.update(neutral:false,at:13.5), "a long wait was not reported")
+    precondition(!arming.update(neutral:false,at:16), "the wait was reported twice")
+    precondition(!arming.update(neutral:true,at:17) && !arming.armed)
+    precondition(!arming.update(neutral:true,at:17.2) && arming.armed)
+    // After the user's own click the wait is not announced at all.
+    var quiet = Arming(announces:false)
+    precondition(!quiet.update(neutral:false,at:0) && !quiet.update(neutral:false,at:60))
+    // A hand resting on the control trembles; that still counts as neutral.
+    precondition(Arming.neutral(.zero,turn:0) && Arming.neutral(SIMD2(0.02,-0.02),turn:3))
+    precondition(!Arming.neutral(SIMD2(0.2,0),turn:0) && !Arming.neutral(.zero,turn:20))
+
+    // A jolt spoils single readings; only a longer loss of them counts.
+    var dropout = Dropout()
+    precondition(dropout.lasts(at:5), "no reading yet is a loss")
+    dropout.seen(at:5)
+    precondition(!dropout.lasts(at:5.2) && dropout.lasts(at:5.4))
+
+    // Turning zooms while panning too, not only while orbiting.
+    precondition(Tool.allCases.filter(\.zoomsOnTurn) == [.orbit,.pan])
 
     // Bluetooth bursts must not change the measured sample period.
     for rate in [104.0,52] {

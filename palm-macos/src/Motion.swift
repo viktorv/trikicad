@@ -238,8 +238,20 @@ struct Clutch {
     }
 }
 
+/// A jolt, a click included, can spoil single readings. Only a longer loss of them counts.
+struct Dropout {
+    private var good: Double?
+    mutating func seen(at time: Double) { good = time }
+    func lasts(at time: Double) -> Bool { time-(good ?? -.infinity) > 0.3 }
+}
+
 /// Commands stay off until the control has rested in neutral for a moment.
 struct Arming {
+    /// Whether a long wait is worth saying. Not after the user's own click.
+    private let announces: Bool
+    init(announces: Bool = true) { self.announces = announces }
+    /// A hand resting on the control trembles, so neutral allows a little movement.
+    static func neutral(_ axes: SIMD2<Double>, turn: Double) -> Bool { simd_length(axes) < 0.05 && abs(turn) < 5 }
     private(set) var armed = false
     private var calm: Double?
     private var blocked: Double?
@@ -255,7 +267,7 @@ struct Arming {
         calm = nil
         let since = blocked ?? time
         blocked = since
-        guard !told, time-since > 1.5 else { return false }
+        guard announces, !told, time-since > 3 else { return false }
         told = true
         return true
     }

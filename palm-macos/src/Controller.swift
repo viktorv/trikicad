@@ -69,6 +69,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var buffer = [Reading]()
     private var begin = 0.0
     private var arming = Arming()
+    private var announce = true // false after the user's own click
+    private var dropout = Dropout()
+    private var activity:NSObjectProtocol?
     private var heading = Heading()
     private var clutch = Clutch()
     private var clock = SampleClock()
@@ -105,12 +108,13 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         else { profile = nil }
         disarm()
     }
-    func disarm() { arming = Arming(); outputs.reset() }
+    func disarm() { arming = Arming(announces:announce); outputs.reset() }
     func zero() {
         // Landing, a reset or a break in the stream ends a flight; the turn followed so far counts.
         if let flight = air { heading = flight.heading }
         air = nil; flying = false
         radial = nil; wheel.hide()
+        announce = true; dropout = Dropout()
         pid = -1; disarm()
         detail = ""
         motion = Motion(); clutch = Clutch()
@@ -151,11 +155,15 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func connect() {
         active = true; started = now; link = "Проверка Bluetooth…"
+        // In the background macOS may nap an app, and a stalled stream resets the zero.
+        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Чтение датчика Triki") }
         if let manager = central { centralManagerDidUpdateState(manager) }
         else { central = CBCentralManager(delegate:self,queue:.main) }
     }
     func stop(_ message: String = "Нет подключения") {
         active = false; central?.stopScan()
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
         peripheral = nil; rx = nil; led = nil; lit = false; profile = nil
         decoder = Decoder(); last = 0; live = false; cancel(); recenter()
@@ -278,7 +286,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if !r.released { r.released = true; radial = r; return }
         if let duration = reading.click {
             let item = r.items[r.ring.pick]
-            closeRing()
+            announce = false; closeRing()
             guard duration < 0.6 else { return }
             let tool = selected[r.context] ?? prefs.map(r.context).tools[0]
             switch item {
@@ -336,11 +344,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func process(_ s:Sample,_ t:Double) {
         if air != nil { fly(s,t); return }
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
-            disarm()
+            // A single spoiled reading is skipped; control stops only when they keep coming.
+            guard dropout.lasts(at:t) else { return }
+            announce = true; disarm()
             if ready { ready = false; held = false; axes = .zero; spin = 0; degrees = 0; status = "Нет устойчивого сигнала. Верни "+thing+" в центр." }
             if progress != nil { progress = nil; hint = "Поток прерван. Повтори запись." }
             return
         }
+        dropout.seen(at:t)
         if !ready { ready = true }
         let valid = profile.map { angle($0.normal,n) < 9 } ?? false
         // A turning stone carries its directions round with it, so the turn is added up,
@@ -385,7 +396,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let m = prefs.map(context)
         let tool = selected[context] ?? m.tools[0]
         if pid != current {
-            closeRing(); disarm(); pid = current; currentTool = tool.rawValue
+            closeRing(); announce = true; disarm(); pid = current; currentTool = tool.rawValue
             toast(tool.rawValue,context.rawValue+" · "+tool.hint,tool.icon)
         }
         if radial != nil {
@@ -394,7 +405,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             else { steer(reading,vector,t); return }
         }
         if !arming.armed {
-            let neutral = vector == .zero && turn == 0 && !reading.held && reading.click == nil
+            let neutral = Arming.neutral(vector,turn:turn) && !reading.held && reading.click == nil
             if arming.update(neutral:neutral,at:t) {
                 let advice = "Отпусти кнопку и верни "+thing+" в центр."
                 status = "Жду ровного положения. "+advice
@@ -409,7 +420,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             return
         }
         if let duration = reading.click {
-            defer {disarm()}
+            defer {announce = false; disarm()}
             if setStraight {
                 detail = "Камень довёрнут, команда не отправлена."
                 toast("Камень довёрнут","Команда не отправлена","arrow.clockwise")

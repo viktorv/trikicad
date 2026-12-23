@@ -202,7 +202,7 @@ final class Outputs {
         case .orbit,.pan:
             setPan(tool == .pan)
             if delta != .zero {bridge.send(["t":"axis","x":delta.x,"y":delta.y])}
-            if zoom != 0 && tool == .orbit {bridge.send(["t":"zoom","d":zoom])}
+            if zoom != 0 && tool.zoomsOnTurn {bridge.send(["t":"zoom","d":zoom])}
         case .zoom:
             let d = axes.y*dt*gain*14
             if context == .cad {

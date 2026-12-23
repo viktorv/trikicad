@@ -26,6 +26,8 @@ The cursor, scrolling and clicks need «Универсальный доступ�
 
 Triki's green light is switched on by the app while the button is down.
 
+Turning zooms while orbiting and while panning. After a click, control resumes as soon as the stone is level, without a message about it.
+
 ## PALM D pebble
 
 Choose **PALM D** as the enclosure («Корпус») and calibrate with the nose of the stone toward the screen. Calibration has five steps: rest, lean right, lean away, turn clockwise and rest your palm on the stone. One calibration serves both hands.
