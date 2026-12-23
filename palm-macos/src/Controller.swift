@@ -51,6 +51,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var held = false
     /// The view follows the stone in the hand.
     @Published var flying = false
+    /// How the stone lies, for drawing it.
+    @Published var shown: Pose?
     @Published var trusted = AXIsProcessTrusted()
     @Published var bridgeStatus = ""
     private let outputs = Outputs()
@@ -78,6 +80,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var period = 1.0/104
     private var pid: pid_t = -1
     private var air: Air?
+    /// The stone followed on the desk, however it is picked up and turned.
+    private var tracked: Pose?
+    private var drawn = 0.0
     private var flightApp: pid_t = -1
     private var flightContext = Context.cad
     /// The menu around the cursor, while it is open.
@@ -112,7 +117,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func zero() {
         // Landing, a reset or a break in the stream ends a flight; the turn followed so far counts.
         if let flight = air { heading = flight.heading }
-        air = nil; flying = false
+        air = nil; flying = false; tracked = nil
         radial = nil; wheel.hide()
         announce = true; dropout = Dropout()
         pid = -1; disarm()
@@ -147,7 +152,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 guard w.draft.valid() else { throw CalError("Повтори калибровку.") }
                 let data = try JSONEncoder().encode(w.draft)
                 UserDefaults.standard.set(data,forKey:key)
-                profile = w.draft; wizard = nil; disarm()
+                profile = w.draft; wizard = nil; tracked = nil; disarm()
                 detail = "Калибровка сохранена · "+mount
                 status = "Верни "+thing+" в исходное положение."
             } else { wizard = w }
@@ -165,7 +170,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
-        peripheral = nil; rx = nil; led = nil; lit = false; profile = nil
+        peripheral = nil; rx = nil; led = nil; lit = false; profile = nil; shown = nil
         decoder = Decoder(); last = 0; live = false; cancel(); recenter()
         link = message; detail = ""; target = ""; status = "Подключи Triki и оставь "+thing+" в покое на секунду."
     }
@@ -249,13 +254,24 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         p.writeValue(Data([on ? 1 : 0]),for:led,type:led.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
     }
     private func lift(_ a:Alignment,context:Context,app:pid_t) {
-        air = Air(a,heading:heading,bias:motion.bias)
+        air = Air(a,pose:tracked ?? Pose(a,heading:heading),bias:motion.bias)
         flightApp = app; flightContext = context; flying = true
         disarm(); pulse(.mode)
         axes = .zero; degrees = 0; spin = 0
         currentTool = "В руке"
-        status = "Камень в руке · клик, чтобы вернуть на стол."
+        status = Self.inHand
         toast("Камень в руке","Модель поворачивается вместе с ним","hand.raised")
+    }
+    private static let inHand = "Камень в руке · клик вернёт на стол, удержание откроет меню."
+    private func show(_ pose:Pose,_ t:Double) {
+        if t-drawn > 0.04 { drawn = t; shown = pose }
+    }
+    private func follow(_ s:Sample,_ t:Double) {
+        guard stone, let a = profile, motion.normal != nil else { return }
+        var pose = tracked ?? Pose(a,heading:heading)
+        pose.update(s,bias:motion.bias,period:period)
+        tracked = pose
+        show(pose,t)
     }
     private func carryOut(_ action:Action,tool:Tool,context:Context,app:pid_t) {
         guard action != .none else { return }
@@ -279,15 +295,17 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         radial = nil; wheel.hide(); disarm()
     }
     /// While the menu is open, tilting picks, a click takes the pick and another hold closes.
-    private func steer(_ reading:Reading,_ axes:SIMD2<Double>,_ t:Double) {
-        guard var r = radial else { return }
+    /// Returns what was taken.
+    @discardableResult
+    private func steer(_ reading:Reading,_ axes:SIMD2<Double>,_ t:Double) -> Choice? {
+        guard var r = radial else { return nil }
         // A press jolts the stone, so the pick holds still while the button is down.
-        if reading.held { r.touched = t; radial = r; return }
-        if !r.released { r.released = true; radial = r; return }
+        if reading.held { r.touched = t; radial = r; return nil }
+        if !r.released { r.released = true; radial = r; return nil }
         if let duration = reading.click {
             let item = r.items[r.ring.pick]
             announce = false; closeRing()
-            guard duration < 0.6 else { return }
+            guard duration < 0.6 else { return nil }
             let tool = selected[r.context] ?? prefs.map(r.context).tools[0]
             switch item {
             case .tool(let next):
@@ -296,7 +314,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 toast(next.rawValue,r.context.rawValue+" · "+next.hint,next.icon)
             case .action(let action): carryOut(action,tool:tool,context:r.context,app:r.app)
             }
-            return
+            return item
         }
         let before = r.ring.pick
         r.ring.tilt(axes)
@@ -304,6 +322,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         radial = r
         if r.ring.pick != before { wheel.show(r.items,pick:r.ring.pick); pulse(.mode) }
         if t-r.touched > 8 { closeRing() }
+        return nil
     }
     /// The menu without a Triki, to look at from the profile editor.
     func previewRing(_ context:Context) {
@@ -318,31 +337,47 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard var flight = air else { return }
         let app = NSWorkspace.shared.frontmostApplication
         let stays = !paused && app?.processIdentifier == flightApp && allows(app?.bundleIdentifier ?? "")
-        let event = flight.update(s,period:period,at:t)
-        if !stays { flight.land() } // after the update, so a click elsewhere cannot lift it again
+        let context = flightContext, m = prefs.map(context)
+        let tool = selected[context] ?? m.tools[0]
+        let event = flight.update(s,period:period,at:t,speed:gain*m.speed)
+        if !stays { flight.land(); closeRing() } // after the update, so a click elsewhere cannot lift it again
+        var picked:Choice?
+        switch event {
+        case .none, .click: break
+        case .drag(let points): if stays { outputs.orbit(points,context:context) }
+        case .hold:
+            // A hold means the menu, in the hand as on the desk.
+            if radial != nil { closeRing() }
+            else if stays { openRing(tool,context:context,app:flightApp,holding:true,at:t) }
+        case .down: air = flight; zero(); return
+        }
+        if radial != nil, event != .hold {
+            var click:Double?
+            if case .click(let duration) = event { click = duration }
+            let item = steer(Reading(held:flight.down,click:click),flight.tilt,t)
+            // A tool works on the desk, so picking one sends the stone there.
+            if case .tool? = item { picked = item; flight.land() }
+        }
+        if radial == nil {
+            if flight.menu { flight.closeMenu(); status = Self.inHand }
+        } else if !flight.menu { flight.openMenu() }
         air = flight
         if flying != !flight.landing {
             flying = !flight.landing
             currentTool = flying ? "В руке" : "Посадка"
-            status = flying ? "Камень в руке · клик, чтобы вернуть на стол." : "Положи камень на стол и отпусти."
-            toast(flying ? "Камень в руке" : "Положи камень на стол",flying ? "Модель поворачивается вместе с ним" : "Потом снова управление наклоном",flying ? "hand.raised" : "arrow.down.to.line")
+            status = flying ? Self.inHand : "Положи камень на стол и отпусти."
+            if let picked { toast(picked.title,"Положи камень на стол",picked.icon) }
+            else { toast(flying ? "Камень в руке" : "Положи камень на стол",flying ? "Модель поворачивается вместе с ним" : "Потом снова управление наклоном",flying ? "hand.raised" : "arrow.down.to.line") }
         }
+        show(flight.pose,t)
         if t-lastUI > 0.04 || held != s.held {
             lastUI = t; held = s.held
             nose = flight.heading.turned*(profile?.clockwise ?? -1)
         }
-        let context = flightContext, m = prefs.map(context)
-        switch event {
-        case .none: break
-        case .drag(let points):
-            if stays { outputs.orbit(points*(gain*m.speed),context:context) }
-        case .hold:
-            if stays { carryOut(m.action,tool:selected[context] ?? m.tools[0],context:context,app:flightApp) }
-        case .down: zero()
-        }
     }
     private func process(_ s:Sample,_ t:Double) {
         if air != nil { fly(s,t); return }
+        follow(s,t)
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
             // A single spoiled reading is skipped; control stops only when they keep coming.
             guard dropout.lasts(at:t) else { return }
@@ -380,6 +415,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         func wait(_ message:String) {
             if status != message { status = message }
             closeRing(); disarm()
+            if longPress { toast("Меню не открылось",message,"exclamationmark.triangle") } // a silent hold looks broken
         }
         guard valid else { wait(profile == nil ? "Нужна калибровка для этого корпуса." : "Датчик переустановлен. Проверь ноль или повтори калибровку."); return }
         guard !paused else { wait("Пауза · команды отключены"); return }
@@ -404,6 +440,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if setStraight || (reading.held && abs(clutch.turned) > 8) { closeRing() }
             else { steer(reading,vector,t); return }
         }
+        // The menu opens while the button is still down, so the wait can be seen. A hold is meant,
+        // so it does not wait for a level stone as the tilt commands do.
+        if longPress && m.press(0.6,lifts:lifts(context)) == .menu {
+            openRing(tool,context:context,app:current,holding:true,at:t); return
+        }
         if !arming.armed {
             let neutral = Arming.neutral(vector,turn:turn) && !reading.held && reading.click == nil
             if arming.update(neutral:neutral,at:t) {
@@ -414,11 +455,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if !arming.armed {return}
             status = "Управление включено."
         }
-        if reading.held {
-            // The menu opens while the button is still down, so the wait can be seen.
-            if longPress && m.press(0.6,lifts:lifts(context)) == .menu { openRing(tool,context:context,app:current,holding:true,at:t) }
-            return
-        }
+        if reading.held { return }
         if let duration = reading.click {
             defer {announce = false; disarm()}
             if setStraight {

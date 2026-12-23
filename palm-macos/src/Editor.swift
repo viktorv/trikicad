@@ -62,7 +62,7 @@ struct Editor:View {
                 }
                 Divider()
                 if c.stone && choice.spatial {
-                    Text("PALM D: клик берёт камень в руку, удержание открывает меню. Действие ниже есть в меню, а в руке работает на удержании.")
+                    Text("PALM D: клик берёт камень в руку, удержание открывает меню. Действие ниже есть в меню, и на столе, и в руке.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 } else {
                     Picker("Меню открывает",selection:Binding(get:{m.tapCycles},set:{v in update{$0.tapCycles = v}})) {

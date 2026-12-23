@@ -74,6 +74,7 @@ import simd
         try stoneTests()
         try flightTests()
         try menuTests()
+        try pictureTests()
         if CommandLine.arguments.contains("--bridge") {
             let bridge = Bridge()
             bridge.start()

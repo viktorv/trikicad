@@ -1,5 +1,5 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/.."
-swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 -module-cache-path "$PWD/ModuleCache" src/Profiles.swift src/Motion.swift src/Air.swift src/Outputs.swift tests/Tests.swift tests/Stone.swift tests/Flight.swift tests/Menu.swift -o tests/Tests
+swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 -module-cache-path "$PWD/ModuleCache" src/Profiles.swift src/Motion.swift src/Air.swift src/Stone3D.swift src/Outputs.swift tests/Tests.swift tests/Stone.swift tests/Flight.swift tests/Menu.swift tests/Picture.swift -o tests/Tests
 tests/Tests "$@"

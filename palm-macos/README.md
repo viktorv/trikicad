@@ -20,7 +20,7 @@ Connect Triki from the Sensor menu and calibrate at rest, right tilt, forward ti
 
 ## Menu at the cursor
 
-Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft and SculptForge a hold always opens it, and it also has the profile's action.
+Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft and SculptForge a hold always opens it, on the desk and in the hand, and it also has the profile's action. A hold on the desk does not wait for a level stone. Where the menu cannot open, a note says why.
 
 The cursor, scrolling and clicks need «Универсальный доступ». With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named «PALM Local» (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, SculptForge, video editors and chats, control is off until you turn it on under «Профили», «Рабочий стол».
 
@@ -42,11 +42,14 @@ Choose **PALM D** as the enclosure («Корпус») and calibrate with the nos
 
 In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up and the model turns with it, one to one.
 
-- Turning the stone about the vertical turns the model, and tipping its top toward or away from you tilts the model. Rolling it sideways does nothing, because neither app can roll a view. How it sits in your fingers does not matter.
-- Hold the button and turn to take a new grip: the model stays still.
-- A still hold carries out the profile's action, such as fitting the model.
+- The view is worked out from how the stone lies, not added up from its movements, so bringing the stone back brings the view back. Turning it about the vertical turns the model and tipping its top toward or away from you tilts the model. Leaning it sideways does nothing, because the app sends no roll.
+- A view is past its limit if it started looking down or up and the stone is then tipped far the same way: the other app may stop at straight down or up, and that part is lost.
+- The view holds still while the button is down, so a click does not shake it.
+- A still hold opens the menu. Tip the stone toward an item and click. Picking a tool sends the stone back to the desk; «Вписать модель» keeps it in the hand.
 - Click again and put the stone down. Desk control returns once it has rested there.
 - Pausing or leaving the app also ends it.
+
+The «Датчик» tab draws the stone as it lies, seen from your seat, and names the side of the model it shows: «спереди» is the stone resting with its nose to the screen. If the drawing and the stone disagree, point the nose at the screen and press «Задать ноль».
 
 «Скорость» in the profile sets how far the model turns. One to one in SolidCraft rests on about 0.46° for each point of motion, which has not been measured in the app.
 

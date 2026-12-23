@@ -1,20 +1,55 @@
 import SwiftUI
 import ApplicationServices
+import simd
 
 let sea = Color(red:0.14,green:0.58,blue:0.51)
 let foam = Color(red:0.59,green:0.94,blue:0.82)
 
+/// The stone as it lies now, seen from where the user sits.
+struct StonePicture: View {
+    let pose: Pose?
+    private func paint(_ shape: Stone3D.Shape) -> Color {
+        let tone: (Double,Double,Double)
+        switch shape.part {
+        case .body: tone = (0.82,0.83,0.80)
+        case .base: tone = (0.13,0.50,0.39)
+        case .sole: tone = (0.30,0.33,0.34)
+        case .ring: tone = (0.96,0.96,0.93)
+        case .button: tone = (0.16,0.60,0.46)
+        case .mark: return foam
+        }
+        return Color(red:tone.0*shape.light,green:tone.1*shape.light,blue:tone.2*shape.light)
+    }
+    var body: some View {
+        Canvas { context, size in
+            let scale = min(size.width,size.height)/(2*Stone3D.reach)
+            for shape in Stone3D.picture({ pose?.place($0) ?? $0 }) {
+                var path = Path()
+                path.addLines(shape.points.map { CGPoint(x:size.width/2+$0.x*scale,y:size.height/2-$0.y*scale) })
+                path.closeSubpath()
+                context.fill(path,with:.color(paint(shape)))
+                context.stroke(path,with:.color(paint(shape)),lineWidth:0.6) // closes the seams between facets
+            }
+        }
+    }
+}
 struct Dial: View {
     @ObservedObject var c: Controller
     var body: some View {
         VStack(spacing:16) {
             HStack {
-                Text("ДВИЖЕНИЕ").font(.caption.bold()).tracking(1.5)
+                Text(c.stone ? "КАМЕНЬ" : "ДВИЖЕНИЕ").font(.caption.bold()).tracking(1.5)
                 Spacer()
                 Circle().fill(c.held ? foam : Color.white.opacity(0.23)).frame(width:10,height:10)
                 Text(c.held ? "Нажата" : "Кнопка").font(.caption)
             }
             ZStack {
+                if c.stone {
+                    StonePicture(pose:c.shown).opacity(c.shown == nil ? 0.45 : 1)
+                    if simd_length(c.axes) > 0 {
+                        Circle().fill(foam).frame(width:14).offset(x:c.axes.x*88,y:-c.axes.y*88)
+                    }
+                } else {
                 ForEach([68.0,130,194],id: \.self) { d in Circle().stroke(.white.opacity(0.17)).frame(width:d) }
                 ForEach(0..<36,id: \.self) { i in
                     Capsule().fill(.white.opacity(i%9 == 0 ? 1:0.35)).frame(width:1.5,height:i%9 == 0 ? 11:4).offset(y:-103).rotationEffect(.degrees(Double(i)*10))
@@ -25,7 +60,12 @@ struct Dial: View {
                 Circle().fill(foam.opacity(0.15)).frame(width:36)
                     .overlay(Circle().fill(c.ready ? foam:.gray).frame(width:16))
                     .offset(x:c.axes.x*88,y:-c.axes.y*88)
+                }
             }.frame(width:228,height:228)
+            if c.stone {
+                Text(c.shown.map { "Вид модели: "+Face.seen($0.view).rawValue } ?? "Подключи и откалибруй, чтобы камень ожил.")
+                    .font(.headline).frame(maxWidth:.infinity)
+            }
             HStack {
                 VStack(alignment:.leading,spacing:4) {
                     Text("Наклон").font(.caption).opacity(0.7)
@@ -38,7 +78,7 @@ struct Dial: View {
                 }
             }.font(.title2.monospacedDigit())
             Divider().overlay(.white.opacity(0.2))
-            Text(c.detail.isEmpty ? "Точка показывает наклон после калибровки." : c.detail)
+            Text(!c.detail.isEmpty ? c.detail : c.stone ? "Не совпадает с настоящим? Поверни камень носом к экрану и нажми «Задать ноль»." : "Точка показывает наклон после калибровки.")
                 .font(.callout).frame(maxWidth:.infinity,minHeight:38,alignment:.leading).foregroundStyle(foam)
         }.padding(22).foregroundStyle(.white).frame(width:282)
         .background(LinearGradient(colors:[Color(red:0.08,green:0.26,blue:0.24),Color(red:0.045,green:0.14,blue:0.14)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:22))
@@ -89,7 +129,7 @@ struct Main: View {
                         Text("One").tag("One"); Text("v6").tag("v6"); Text("PALM D").tag("PALM D"); Text("Другой").tag("Другой")
                     }.pickerStyle(.segmented).disabled(c.wizard != nil)
                     if c.stone {
-                        Text("Калибровка общая для обеих рук. Зажми кнопку и поверни камень, чтобы довернуть его без зума. В SolidCraft и SculptForge клик поднимает камень в руку, второй клик возвращает на стол, удержание открывает меню.")
+                        Text("Калибровка общая для обеих рук. На столе зажми кнопку и поверни камень, чтобы довернуть его без зума. В SolidCraft и SculptForge клик поднимает камень в руку: модель повёрнута так же, как камень, только без наклона набок. Второй клик возвращает на стол. Удержание открывает меню, и на столе, и в руке.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     if let w = c.wizard {
