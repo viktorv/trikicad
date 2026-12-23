@@ -254,7 +254,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         p.writeValue(Data([on ? 1 : 0]),for:led,type:led.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
     }
     private func lift(_ a:Alignment,context:Context,app:pid_t) {
-        air = Air(a,pose:tracked ?? Pose(a,heading:heading),bias:motion.bias)
+        // SolidCraft can be asked for its front view, so the model there can lie exactly as the stone does.
+        let absolute = context == .cad
+        if absolute { outputs.front() }
+        air = Air(a,pose:tracked ?? Pose(a,heading:heading),bias:motion.bias,absolute:absolute)
         flightApp = app; flightContext = context; flying = true
         disarm(); pulse(.mode)
         axes = .zero; degrees = 0; spin = 0
@@ -344,7 +347,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         var picked:Choice?
         switch event {
         case .none, .click: break
-        case .drag(let points): if stays { outputs.orbit(points,context:context) }
+        case .turn(let points): if stays { outputs.orbit(points,context:context) }
         case .hold:
             // A hold means the menu, in the hand as on the desk.
             if radial != nil { closeRing() }

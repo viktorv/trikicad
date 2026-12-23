@@ -64,6 +64,14 @@ struct Pose {
         let turn = atan2(-facing.x+top.x*facing.z, -facing.y+top.y*facing.z)
         return SIMD2(turn,tip)/radians
     }
+    /// The stone's whole pose as a view that can also lean: degrees turned counterclockwise, then the
+    /// top toward the user, then rolled clockwise about the line of sight, applied in that order.
+    /// The middle one stays between straight up and straight down, as a turntable view does.
+    var angles: V {
+        let x = place(V(1,0,0)), y = place(V(0,1,0)), z = place(V(0,0,1))
+        let tip = asin(max(-1,min(1,-z.y)))/radians
+        return V(atan2(x.y,y.y)/radians, tip, atan2(z.x,z.z)/radians)
+    }
     /// How far the stone is turned on the desk, for steering after it lands.
     var heading: Heading {
         let now = right-stone.up*simd_dot(right,stone.up)
@@ -88,16 +96,16 @@ enum Face: String {
 /// A stone lifted off the desk and turned in the hand. The view shows what the stone shows,
 /// so bringing the stone back brings the view back.
 struct Air {
-    /// SolidCraft orbits about 0.46° for each point of motion.
-    static let pointsPerDegree = 2.2
+    /// SolidCraft orbits and rolls 0.008 radians for each point of motion.
+    static let pointsPerDegree = 1/(0.008/radians)
+    /// SolidCraft takes 250 points a second on each axis and drops what piles up beyond a second.
+    static let pointsPerSecond = 240.0
     /// Tipping the stone this far in the hand is a full tilt for the menu.
     static let fullTilt = 30.0
-    /// A view that fell behind catches up at about 600° a second.
-    private static let stride = 6.0
     enum Event: Equatable {
         case none
-        /// Points to orbit by, as a mouse drag: right, then down.
-        case drag(SIMD2<Double>)
+        /// Points to turn the view by: orbit right, orbit down, roll clockwise.
+        case turn(V)
         /// The menu is open and the button was let go after this many seconds.
         case click(Double)
         /// The button has been down and still long enough.
@@ -110,11 +118,15 @@ struct Air {
     private(set) var pose: Pose
     private let profile: Alignment
     private let bias: V
+    /// The app has just shown its front view, so the view can be the stone's pose itself, lean
+    /// included. Otherwise the view moves on from where it was, without roll.
+    private let absolute: Bool
+    private var began: Double?
     /// The pose's view at the start, with the turn counted on past whole circles.
     private var start: SIMD2<Double>?
     private var turned = 0.0
-    /// How far the app's view has been dragged since the start, in degrees.
-    private var sent = SIMD2<Double>.zero
+    /// What the app's view has been turned by since the start, in degrees.
+    private var sent = V.zero
     /// The pose the menu opened at.
     private var opened: Pose?
     private var rawPress = false, stable = false, changed = 0.0
@@ -123,7 +135,13 @@ struct Air {
     private var grip = V.zero
     private var calm: Double?
 
-    init(_ profile: Alignment, pose: Pose, bias: V) {
+    /// Scales points asked for over `dt` seconds down to what SolidCraft takes, keeping their direction.
+    static func within(_ points: SIMD2<Double>, dt: Double) -> SIMD2<Double> {
+        let most = max(abs(points.x),abs(points.y)), room = pointsPerSecond*dt
+        return most > room ? SIMD2(points.x*room/most,points.y*room/most) : points
+    }
+    init(_ profile: Alignment, pose: Pose, bias: V, absolute: Bool = false) {
+        self.absolute = absolute
         self.profile = profile
         self.pose = pose
         self.bias = bias
@@ -146,7 +164,7 @@ struct Air {
     mutating func update(_ s: Sample, period: Double, at time: Double, speed: Double = 1) -> Event {
         let spin = pose.update(s,bias:bias,period:period)
         let now = pose.view
-        if start == nil { start = now; turned = now.x }
+        if start == nil { start = now; turned = now.x; began = time }
         turned += (now.x-turned) - ((now.x-turned)/360).rounded()*360
 
         if s.held != rawPress { rawPress = s.held; changed = time }
@@ -184,15 +202,48 @@ struct Air {
             calm = since
             return time-since >= 0.4 ? .down : .none
         }
-        guard let start else { return .none }
-        let wanted = SIMD2((turned-start.x)*speed, max(-90,min(90,(now.y-start.y)*speed)))
-        var step = wanted-sent
-        let length = simd_length(step)
+        guard let start, let began else { return .none }
+        var step: V
+        var error: Double
+        if absolute {
+            guard time-began >= 0.4 else { return .none } // the front view is still coming up
+            step = toward(pose)
+            error = simd_length(step) > 0 ? apart(sent,pose.angles) : 0
+        } else {
+            let wanted = V((turned-start.x)*speed, max(-90,min(90,(now.y-start.y)*speed)), 0)
+            step = wanted-sent
+            error = simd_length(step)
+        }
         // At rest only a real difference moves the view, so gravity's small corrections do not shiver it.
-        guard length > (spin == .zero ? 0.7 : 0.001) else { return .none }
-        if length > Self.stride { step = SIMD2(step.x*Self.stride/length,step.y*Self.stride/length) }
-        sent = SIMD2(sent.x+step.x,sent.y+step.y)
+        guard error > (spin == .zero ? 0.7 : 0.001) else { return .none }
+        // All three arrive together, which keeps the view still where turning and rolling cancel.
+        // SolidCraft takes so much and no more; a mouse drag has no such limit, only no sudden leaps.
+        let most = max(abs(step.x),abs(step.y),abs(step.z)), room = absolute ? Self.pointsPerSecond*period/Self.pointsPerDegree : 6
+        if most > room { step *= room/most }
+        sent += step
         // Counterclockwise from above drags right; the top coming toward you drags down.
-        return .drag(SIMD2(step.x*Self.pointsPerDegree,step.y*Self.pointsPerDegree))
+        return .turn(step*Self.pointsPerDegree)
+    }
+    /// The way from what was sent to the stone's pose.
+    private func toward(_ pose: Pose) -> V {
+        func short(_ degrees: Double) -> Double { degrees - (degrees/360).rounded()*360 }
+        let wanted = pose.angles
+        var turn = short(wanted.x-sent.x)
+        var roll = short(wanted.z-sent.z)
+        if abs(wanted.y) > 60 {
+            // Past vertical both jump by half a circle: take the way that leaves the view alone.
+            roll = wanted.y > 0 ? turn-short(turn-roll) : short(turn+roll)-turn
+        }
+        return V(turn,wanted.y-sent.y,roll)
+    }
+    /// How far apart two views are, degrees.
+    private func apart(_ a: V,_ b: V) -> Double {
+        func looking(_ view: V,_ point: V) -> V {
+            let yaw = simd_quatd(angle:view.x*radians,axis:V(0,0,1))
+            let pitch = simd_quatd(angle:view.y*radians,axis:V(1,0,0))
+            let roll = simd_quatd(angle:view.z*radians,axis:V(0,1,0))
+            return roll.act(pitch.act(yaw.act(point)))
+        }
+        return [V(1,0,0),V(0,1,0),V(0,0,1)].map { angle(looking(a,$0),looking(b,$0)) }.max()!
     }
 }

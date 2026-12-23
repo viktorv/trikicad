@@ -42,8 +42,10 @@ Choose **PALM D** as the enclosure («Корпус») and calibrate with the nos
 
 In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up and the model turns with it, one to one.
 
-- The view is worked out from how the stone lies, not added up from its movements, so bringing the stone back brings the view back. Turning it about the vertical turns the model and tipping its top toward or away from you tilts the model. Leaning it sideways does nothing, because the app sends no roll.
-- A view is past its limit if it started looking down or up and the stone is then tipped far the same way: the other app may stop at straight down or up, and that part is lost.
+- The view is worked out from how the stone lies, not added up from its movements, so bringing the stone back brings the view back.
+- SolidCraft is first asked for its front view. From then on the model lies as the stone does, sideways lean included: the stone resting with its nose to the screen is the front view, its sole toward you is the bottom view.
+- SolidCraft takes at most 250 points a second on each axis, about 110°. After a fast flip the model catches up.
+- SculptForge takes no roll and is not sent to a known view: there the view moves on from where it was, and sideways lean does nothing.
 - The view holds still while the button is down, so a click does not shake it.
 - A still hold opens the menu. Tip the stone toward an item and click. Picking a tool sends the stone back to the desk; «Вписать модель» keeps it in the hand.
 - Click again and put the stone down. Desk control returns once it has rested there.
@@ -51,7 +53,7 @@ In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up 
 
 The «Датчик» tab draws the stone as it lies, seen from your seat, and names the side of the model it shows: «спереди» is the stone resting with its nose to the screen. If the drawing and the stone disagree, point the nose at the screen and press «Задать ноль».
 
-«Скорость» in the profile sets how far the model turns. One to one in SolidCraft rests on about 0.46° for each point of motion, which has not been measured in the app.
+In SolidCraft the stone is one to one: 0.008 rad for each point, as in SolidCraft 0.70's source, with its own 3D-mouse speed at 1.0. In SculptForge «Скорость» in the profile sets how far the model turns.
 
 This has been tested with simulated sensor data only, not yet with a printed PALM D.
 

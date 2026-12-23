@@ -166,10 +166,15 @@ final class Outputs {
             bridge.send(["t":"mode","mode":"pan","on":pan])
         }
     }
-    /// Orbits by so many points of drag, as the stone in the hand turns.
-    func orbit(_ points:SIMD2<Double>,context:Context) {
-        if context == .sculpt { drag(points) }
-        else { setPan(false); bridge.send(["t":"axis","x":points.x,"y":points.y]) }
+    /// The view a stone in the hand starts from.
+    func front() { bridge.send(["t":"view","name":"front"]) }
+    /// Turns the view by so many points, as the stone in the hand turns: orbit right and down, roll clockwise.
+    func orbit(_ points:SIMD3<Double>,context:Context) {
+        let drag = SIMD2(points.x,points.y)
+        if context == .sculpt { self.drag(drag); return }
+        setPan(false)
+        if drag != .zero { bridge.send(["t":"axis","x":points.x,"y":points.y]) }
+        if points.z != 0 { bridge.send(["t":"roll","d":points.z]) }
     }
     func action(_ action:Action,pid:pid_t)->String {
         switch action {
@@ -201,7 +206,9 @@ final class Outputs {
             CGEvent(mouseEventSource:nil,mouseType:.mouseMoved,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)
         case .orbit,.pan:
             setPan(tool == .pan)
-            if delta != .zero {bridge.send(["t":"axis","x":delta.x,"y":delta.y])}
+            // More than SolidCraft orbits in a second would queue there and turn on after the stone is level.
+            let points = tool == .orbit ? Air.within(delta,dt:dt) : delta
+            if points != .zero {bridge.send(["t":"axis","x":points.x,"y":points.y])}
             if zoom != 0 && tool.zoomsOnTurn {bridge.send(["t":"zoom","d":zoom])}
         case .zoom:
             let d = axes.y*dt*gain*14
