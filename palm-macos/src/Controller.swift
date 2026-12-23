@@ -33,7 +33,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     @Published var gain = 1.0 { didSet { UserDefaults.standard.set(gain,forKey:"gain") } }
     @Published var mount = UserDefaults.standard.string(forKey:"mount") ?? "One" {
-        didSet { UserDefaults.standard.set(mount,forKey:"mount"); heading = Heading(); load(); zero() }
+        didSet { UserDefaults.standard.set(mount,forKey:"mount"); air = nil; heading = Heading(); load(); zero() }
     }
     /// PALM D turns and rocks as a whole, unlike the puck enclosures.
     var stone: Bool { mount == "PALM D" }
@@ -48,6 +48,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var degrees = 0.0
     @Published var spin = 0.0
     @Published var held = false
+    /// The view follows the stone in the hand.
+    @Published var flying = false
     @Published var trusted = AXIsProcessTrusted()
     @Published var bridgeStatus = ""
     private let outputs = Outputs()
@@ -69,6 +71,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var clock = SampleClock()
     private var period = 1.0/104
     private var pid: pid_t = -1
+    private var air: Air?
+    private var flightApp: pid_t = -1
+    private var flightContext = Context.cad
     private var timer: Timer?
     // The stone is mirror-symmetric, so both hands share one calibration.
     private var key: String { "calibration."+(peripheral?.identifier.uuidString ?? "-")+"."+mount+(stone ? "" : "."+grip.rawValue) }
@@ -88,6 +93,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func disarm() { arming = Arming(); outputs.reset() }
     func zero() {
+        // Landing, a reset or a break in the stream ends a flight; the turn followed so far counts.
+        if let flight = air { heading = flight.heading }
+        air = nil; flying = false
         pid = -1; disarm()
         detail = ""
         motion = Motion(); clutch = Clutch()
@@ -100,7 +108,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         status = stone && heading.turned == 0 ? "Поверни камень носом к экрану и отпусти на секунду." : "Отпусти "+thing+" на секунду для установки нуля."
     }
     /// The user's own zero, with the stone's nose toward the screen. A zero after a lost packet keeps the heading.
-    func recenter() { heading = Heading(); zero() }
+    func recenter() { air = nil; heading = Heading(); zero() }
     func calibrate() { wizard = Wizard(stone:stone); zero() }
     func cancel() { wizard = nil; progress = nil; hint = ""; disarm() }
     func record() {
@@ -207,7 +215,64 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             process(s,t-step*Double(frames.count-i-1))
         }
     }
+    /// Commands go to this app: it has a profile and the chosen mode allows it.
+    private func allows(_ id:String) -> Bool { mode == .automatic || (mode != .monitor && mode == Mode.forApp(id)) }
+    private func lifts(_ context:Context) -> Bool { stone && context.spatial && (trusted || context == .cad) }
+    private func lift(_ a:Alignment,context:Context,app:pid_t) {
+        air = Air(a,heading:heading,bias:motion.bias)
+        flightApp = app; flightContext = context; flying = true
+        disarm(); pulse(.mode)
+        axes = .zero; degrees = 0; spin = 0
+        currentTool = "В руке"
+        status = "Камень в руке · клик, чтобы вернуть на стол."
+        toast("Камень в руке","Модель поворачивается вместе с ним","hand.raised")
+    }
+    /// A press that was not spent on lifting: the profile's own action or its next tool.
+    private func act(_ press:Press,tool:Tool,context:Context,app:pid_t) {
+        let m = prefs.map(context)
+        if press == .cycle {
+            let next = m.next(tool)
+            if next != tool {pulse(.mode)}
+            selected[context] = next; if !flying {currentTool = next.rawValue}
+            toast(next.rawValue,context.rawValue+" · "+next.hint,next.icon)
+        } else if m.action != .none {
+            let allowed = trusted || m.action == .dictate || m.action == .fit
+            let result = allowed ? outputs.action(m.action,pid:app) : "Нужен универсальный доступ"
+            if allowed && (result == m.action.rawValue || result == "Команда диктовки передана Handy") {pulse(.action)}
+            detail = result
+            toast(result,context.rawValue+" · "+tool.rawValue,tool.icon)
+        }
+    }
+    /// Samples of a lifted stone. It may be tipped any way, so they bypass the desk's motion filter.
+    private func fly(_ s:Sample,_ t:Double) {
+        guard var flight = air else { return }
+        let app = NSWorkspace.shared.frontmostApplication
+        let stays = !paused && app?.processIdentifier == flightApp && allows(app?.bundleIdentifier ?? "")
+        let event = flight.update(s,period:period,at:t)
+        if !stays { flight.land() } // after the update, so a click elsewhere cannot lift it again
+        air = flight
+        if flying != !flight.landing {
+            flying = !flight.landing
+            currentTool = flying ? "В руке" : "Посадка"
+            status = flying ? "Камень в руке · клик, чтобы вернуть на стол." : "Положи камень на стол и отпусти."
+            toast(flying ? "Камень в руке" : "Положи камень на стол",flying ? "Модель поворачивается вместе с ним" : "Потом снова управление наклоном",flying ? "hand.raised" : "arrow.down.to.line")
+        }
+        if t-lastUI > 0.04 || held != s.held {
+            lastUI = t; held = s.held
+            nose = flight.heading.turned*(profile?.clockwise ?? -1)
+        }
+        let context = flightContext, m = prefs.map(context)
+        switch event {
+        case .none: break
+        case .drag(let points):
+            if stays { outputs.orbit(points*(gain*m.speed),context:context,pid:flightApp) }
+        case .hold(let duration):
+            if stays { act(m.press(duration,lifts:true),tool:selected[context] ?? m.tools[0],context:context,app:flightApp) }
+        case .down: zero()
+        }
+    }
     private func process(_ s:Sample,_ t:Double) {
+        if air != nil { fly(s,t); return }
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
             disarm()
             if ready { ready = false; held = false; axes = .zero; spin = 0; degrees = 0; status = "Нет устойчивого сигнала. Верни "+thing+" в центр." }
@@ -248,7 +313,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let id = app?.bundleIdentifier ?? ""
         guard let current = app?.processIdentifier,
               let context = prefs.context(id,own:Bundle.main.bundleIdentifier ?? "pl.servil.palm"),
-              mode == .automatic || (mode != .monitor && mode == Mode.forApp(id)) else {
+              allows(id) else {
             pid = -1
             if currentTool != "Монитор" {currentTool = "Монитор"}
             wait(mode == .monitor ? "Монитор · команды отключены" : "Перейди в нужное приложение для управления."); return
@@ -275,17 +340,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if setStraight {
                 detail = "Камень довёрнут, команда не отправлена."
                 toast("Камень довёрнут","Команда не отправлена","arrow.clockwise")
-            } else if m.cycle(duration) {
-                let next = m.next(tool)
-                if next != tool {pulse(.mode)}
-                selected[context] = next; currentTool = next.rawValue
-                toast(next.rawValue,context.rawValue+" · "+next.hint,next.icon)
-            } else if m.action != .none {
-                let allowed = trusted || m.action == .dictate || m.action == .fit
-                let result = allowed ? outputs.action(m.action,pid:current) : "Нужен универсальный доступ"
-                if allowed && (result == m.action.rawValue || result == "Команда диктовки передана Handy") {pulse(.action)}
-                detail = result
-                toast(result,context.rawValue+" · "+tool.rawValue,tool.icon)
+            } else {
+                let press = m.press(duration,lifts:lifts(context))
+                if press == .lift, let a = profile { lift(a,context:context,app:current) }
+                else { act(press,tool:tool,context:context,app:current) }
             }
             return
         }

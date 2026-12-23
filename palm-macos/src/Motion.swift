@@ -89,7 +89,7 @@ struct Motion {
     var flat: V?
     var reach = 9.0
     private var gravity = V.zero
-    private var bias = V.zero
+    private(set) var bias = V.zero
     private var restSamples = [(Double,V,V)]()
     private var last: Double?
     private var filtered = 0.0
@@ -210,6 +210,9 @@ struct Wizard {
 struct Heading {
     /// Degrees, in the sensor's own sense of rotation.
     private(set) var turned = 0.0
+    init() {}
+    /// `sense` is the calibrated sign of a clockwise turn.
+    init(clockwise degrees: Double, sense: Double) { turned = degrees*sense }
     /// Adds one sensor sample and returns what it added. Drift below the noise floor is ignored.
     @discardableResult
     mutating func add(rate: Double, period: Double, noise: Double) -> Double {

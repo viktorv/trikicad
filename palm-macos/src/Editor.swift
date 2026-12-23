@@ -58,6 +58,10 @@ struct Editor:View {
                     }.frame(height:23)
                 }
                 Divider()
+                if c.stone && choice.spatial {
+                    Text("PALM D: клик берёт камень в руку. Клик из этого профиля переезжает на удержание 1,5 с, удержание остаётся на 0,6 с.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
                 Picker("Смена режима",selection:Binding(get:{m.tapCycles},set:{v in update{$0.tapCycles = v}})) {
                     Text("Клик").tag(true); Text("Удержание 0,6 с").tag(false)
                 }.pickerStyle(.segmented)

@@ -28,6 +28,18 @@ Choose **PALM D** as the enclosure («Корпус») and calibrate with the nos
 - A zero taken with your hand on the stone keeps the calibrated flat. So does any zero within 9° of it, or within 5° more than your palm's lean if that is larger.
 - Calibrate by leaning the stone as you will while working, about 7° on the first printed shape and 10° on the more rounded one. 3° is the least accepted.
 
+### In the hand
+
+In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up and the model turns with it, one to one.
+
+- Turning the stone about the vertical turns the model, and tipping its top toward or away from you tilts the model. Rolling it sideways does nothing, because neither app can roll a view. How it sits in your fingers does not matter.
+- Hold the button to freeze the model while you take a new grip.
+- Click again and put the stone down. Desk control returns once it has rested there.
+- The click of the profile moves to a 1.5 s hold, and its 0.6 s hold stays where it was. With the default SolidCraft profile that means 0.6 s fits the model and 1.5 s switches to the next tool.
+- Pausing or leaving the app also ends it.
+
+«Скорость» in the profile sets how far the model turns. One to one in SolidCraft rests on about 0.46° for each point of motion, which has not been measured in the app.
+
 This has been tested with simulated sensor data only, not yet with a printed PALM D.
 
 The haptic test uses macOS feedback on compatible hardware. Triki itself has no haptic actuator. The proposed external haptic board is not implemented in this version.

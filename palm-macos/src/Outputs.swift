@@ -162,6 +162,11 @@ final class Outputs {
             bridge.send(["t":"mode","mode":"pan","on":pan])
         }
     }
+    /// Orbits by so many points of drag, as the stone in the hand turns.
+    func orbit(_ points:SIMD2<Double>,context:Context,pid:pid_t) {
+        if context == .sculpt { drag(points,pid:pid) }
+        else { setPan(false); bridge.send(["t":"axis","x":points.x,"y":points.y]) }
+    }
     func action(_ action:Action,pid:pid_t)->String {
         switch action {
         case .none:break

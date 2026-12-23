@@ -37,6 +37,8 @@ enum Action:String,CaseIterable,Codable {
 }
 enum Context:String,CaseIterable,Codable {
     case desktop = "Рабочий стол", cad = "SolidCraft", sculpt = "SculptForge", premiere = "Premiere Pro", capcut = "CapCut", video = "Resolve / Final Cut", chat = "Чаты"
+    /// Apps with a model to turn, where a PALM D stone can be lifted.
+    var spatial:Bool { self == .cad || self == .sculpt }
     static func match(_ bundle:String)->Context {
         let id = bundle.lowercased()
         switch Mode.forApp(id) {
@@ -82,6 +84,17 @@ struct Mapping:Codable {
     }
     func cycle(_ duration:Double)->Bool { (duration < 0.6) == tapCycles }
     var summary:String { tapCycles ? "Клик → режим     0,6 с → "+action.rawValue : "Клик → "+action.rawValue+"     0,6 с → режим" }
+}
+/// What a press of the button does.
+enum Press { case lift, cycle, act }
+extension Mapping {
+    /// Where a click lifts the stone into the hand, the profile's 0.6 s hold stays where it was
+    /// and what its click did moves to a 1.5 s hold.
+    func press(_ duration:Double,lifts:Bool)->Press {
+        if lifts && duration < 0.6 { return .lift }
+        let meant = !lifts ? duration : duration < 1.5 ? 1 : 0.1
+        return cycle(meant) ? .cycle : .act
+    }
 }
 struct Preferences:Codable {
     var maps = [Context:Mapping]()

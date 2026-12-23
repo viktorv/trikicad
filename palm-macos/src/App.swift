@@ -76,7 +76,7 @@ struct Main: View {
                         Text("One").tag("One"); Text("v6").tag("v6"); Text("PALM D").tag("PALM D"); Text("Другой").tag("Другой")
                     }.pickerStyle(.segmented).disabled(c.wizard != nil)
                     if c.stone {
-                        Text("Калибровка общая для обеих рук. Зажми кнопку и поверни камень, чтобы довернуть его без зума.")
+                        Text("Калибровка общая для обеих рук. Зажми кнопку и поверни камень, чтобы довернуть его без зума. В SolidCraft и SculptForge клик поднимает камень в руку: модель поворачивается вместе с ним, второй клик возвращает на стол. Удержание 0,6 с: действие клавиши из профиля, 1,5 с: следующий режим.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     if let w = c.wizard {
