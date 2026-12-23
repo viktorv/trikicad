@@ -24,8 +24,9 @@ Choose **PALM D** as the enclosure («Корпус») and calibrate with the nos
 
 - Directions stay fixed to the screen while you turn the stone. The turn is added up from the gyroscope and can drift. Point the nose at the screen and press «Задать ноль» to reset it.
 - Hold the button and turn the stone to set it straight without zooming. The release then does nothing.
-- Everything between flat and the lean of your resting palm is neutral, so neither resting nor lifting the hand steers.
-- A zero taken while the stone leans by 1.5–9° keeps the calibrated flat instead.
+- Everything between flat and the lean of your resting palm (up to 14°), and a fifth beyond it, is neutral, so neither resting nor lifting the hand steers. A push away from you therefore starts once the stone has passed flat.
+- A zero taken with your hand on the stone keeps the calibrated flat. So does any zero within 9° of it, or within 5° more than your palm's lean if that is larger.
+- Calibrate by leaning the stone as you will while working, about 7° on the first printed shape and 10° on the more rounded one. 3° is the least accepted.
 
 This has been tested with simulated sensor data only, not yet with a printed PALM D.
 

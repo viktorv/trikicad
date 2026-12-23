@@ -92,7 +92,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         detail = ""
         motion = Motion(); clutch = Clutch()
         // On a stone the calibrated flat stays neutral, even if a palm is leaning it right now.
-        if stone && wizard == nil { motion.flat = profile?.normal }
+        if stone, wizard == nil, let p = profile { motion.flat = p.normal; motion.reach = p.reach }
         ready = false; axes = .zero; spin = 0; degrees = 0; held = false
         if wizard != nil { wizard = Wizard(stone:stone); heading = Heading() }
         if heading.turned == 0 { nose = 0 }

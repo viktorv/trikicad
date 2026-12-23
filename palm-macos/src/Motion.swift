@@ -41,15 +41,19 @@ struct Alignment: Codable {
     var rest: Double
     /// How far a resting palm leans a PALM D stone. Profiles without it have no palm step.
     var lean: V?
+    /// How far from the calibrated flat a new zero can be and still be a hand on the stone.
+    var reach: Double { max(9,magnitude(lean ?? .zero)+5) }
     func valid() -> Bool {
         let a = magnitude(right), b = magnitude(forward)
-        return abs(magnitude(normal)-1) < 0.001 && (4...31).contains(a) && (4...31).contains(b)
+        let least = lean == nil ? 4.0 : 3.0 // a stone is harder to hold tilted than a puck
+        return abs(magnitude(normal)-1) < 0.001 && (least...31).contains(a) && (least...31).contains(b)
             && abs(simd_dot(right,forward)) < 0.74*a*b && abs(clockwise) == 1
-            && (0.8...4).contains(rest) && (1...15).contains(noise) && magnitude(lean ?? .zero) <= 9
+            && (0.8...4).contains(rest) && (1...15).contains(noise) && magnitude(lean ?? .zero) <= 15
     }
     func axes(_ tilt: V, dead: Double) -> SIMD2<Double> {
-        // Everything between flat and the lean of a resting palm is neutral.
-        let palm = lean ?? .zero
+        // Everything between flat and the lean of a resting palm is neutral, and a fifth beyond,
+        // because a hand does not press the same every time.
+        let palm = (lean ?? .zero)*1.2
         let palmSquared = simd_dot(palm,palm)
         let share = palmSquared > 0 ? max(0,min(1,simd_dot(tilt,palm)/palmSquared)) : 0
         let push = tilt - palm*share
@@ -83,6 +87,7 @@ struct Motion {
     var normal: V?
     /// The calibrated flat of a stone. A zero taken while a palm leans it keeps this instead.
     var flat: V?
+    var reach = 9.0
     private var gravity = V.zero
     private var bias = V.zero
     private var restSamples = [(Double,V,V)]()
@@ -94,7 +99,7 @@ struct Motion {
     private var pressed: Double?
     mutating func update(_ s: Sample, at time: Double) -> Reading? {
         let elapsed = time - (last ?? time)
-        if elapsed > 0.3 { var fresh = Motion(); fresh.flat = flat; self = fresh }
+        if elapsed > 0.3 { var fresh = Motion(); fresh.flat = flat; fresh.reach = reach; self = fresh }
         last = time
         guard (0.8...1.2).contains(magnitude(s.acceleration)) else {
             restSamples.removeAll()
@@ -108,8 +113,8 @@ struct Motion {
             guard restSamples.count >= 20, time-restSamples[0].0 >= 1 else { return nil }
             gravity = simd_normalize(restSamples.reduce(V.zero) { $0 + $1.1 })
             normal = gravity
-            // Past 9 degrees the board itself has moved, and that must show.
-            if let flat, (1.5..<9).contains(angle(gravity,flat)) { normal = flat }
+            // Further than a hand can lean the stone, the board itself has moved, and that must show.
+            if let flat, (1.5..<reach).contains(angle(gravity,flat)) { normal = flat }
             bias = restSamples.reduce(V.zero) { $0 + $1.2 } / Double(restSamples.count)
             restSamples.removeAll()
             return nil
@@ -144,9 +149,9 @@ struct Wizard {
         "Вернись в центр. Нажми запись и плавно поверни шайбу по часовой на 30–45°."
     ]
     private static let stoneHints = [
-        "Поверни камень носом к экрану и отпусти. Запиши одну секунду покоя.",
-        "Нажми на правый бок, чтобы камень наклонился на 6–8°. Удерживай и нажми запись.",
-        "Нажми на дальний край, к экрану, на 6–8°. Удерживай и нажми запись.",
+        "Поверни камень носом к экрану и убери руку. Запиши одну секунду покоя.",
+        "Без ладони нажми пальцем на правый бок, как будешь наклонять в работе (7–10°). Удерживай и нажми запись.",
+        "Так же, без ладони, нажми на дальний край, к экрану. Удерживай и нажми запись.",
         "Отпусти камень. Нажми запись и плавно поверни его по часовой на 30–45°.",
         "Поверни камень носом к экрану, положи ладонь как при работе и не рули. Нажми запись."
     ]
@@ -154,7 +159,7 @@ struct Wizard {
     var step = 0
     var draft = Alignment(normal:.zero,right:.zero,forward:.zero,clockwise:1,noise:2,rest:1)
     private var rightTurn = Heading(), forwardTurn = Heading()
-    init(stone: Bool = false) { self.stone = stone }
+    init(stone: Bool = false) { self.stone = stone; if stone { draft.lean = .zero } } // marks a stone profile
     var steps: [String] { ["Покой","Вправо","К экрану","По часовой"]+(stone ? ["Ладонь"] : []) }
     var hint: String { (stone ? Self.stoneHints : Self.puckHints)[step] }
     var done: Bool { step == steps.count }
@@ -173,8 +178,9 @@ struct Wizard {
             draft.rest = max(1.0,peak+0.6)
             draft.noise = max(2,drift+1.5)
         case 1,2:
-            guard (4...30).contains(magnitude(avg)), steady else {
-                throw CalError("Удерживай наклон 4–30° неподвижно всю секунду.")
+            let least = stone ? 3.0 : 4.0
+            guard (least...30).contains(magnitude(avg)), steady else {
+                throw CalError("Удерживай наклон \(Int(least))–30° неподвижно всю секунду.")
             }
             if step == 1 { draft.right = avg; rightTurn = heading }
             else {
@@ -190,7 +196,7 @@ struct Wizard {
             draft.right = rightTurn.straighten(draft.right,around:draft.normal,sense:draft.clockwise)
             draft.forward = forwardTurn.straighten(draft.forward,around:draft.normal,sense:draft.clockwise)
         case 4 where stone:
-            guard magnitude(avg) <= 8, steady else {
+            guard magnitude(avg) <= 14, steady else {
                 throw CalError("Ладонь наклоняет камень слишком сильно или он качается. Положи её легче и замри.")
             }
             draft.lean = heading.straighten(avg,around:draft.normal,sense:draft.clockwise)

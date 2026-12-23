@@ -29,15 +29,15 @@ struct Rig {
     }
 
     /// The five calibration steps, leaving the stone turned as the clockwise step left it.
-    mutating func calibrate(palm: V) throws -> Alignment {
+    mutating func calibrate(palm: V, push: Double = 8) throws -> Alignment {
         var wizard = Wizard(stone:true)
         func record(_ readings: [Reading]) throws {
             try wizard.record(Array(readings.suffix(80)),normal:motion.normal!,heading:heading)
         }
         run()
         try record(run())
-        try record(run(V(8,0,0)))
-        try record(run(V(0,8,0)))
+        try record(run(V(push,0,0)))
+        try record(run(V(0,push,0)))
         run()
         try wizard.record(run(spin:25),normal:motion.normal!,heading:heading)
         run()
@@ -55,6 +55,47 @@ struct Rig {
 }
 
 func near(_ v: SIMD2<Double>,_ x: Double,_ y: Double) -> Bool { abs(v.x-x) < 0.06 && abs(v.y-y) < 0.06 }
+
+/// The two printed shapes, from the calculated numbers: the working lean, the leans a resting
+/// palm causes, and how far each stone can roll.
+func bothShapes() throws {
+    for shape in [(name:"v1",push:7.0,palms:[2.0,5],roll:14.0), (name:"v2",push:10.0,palms:[4.0,10],roll:20.0)] {
+        for lean in shape.palms {
+            let what = "\(shape.name), palm \(lean)"
+            let palm = V(0,-lean,0)
+            var rig = Rig()
+            let a: Alignment
+            do { a = try rig.calibrate(palm:palm,push:shape.push) }
+            catch { preconditionFailure("\(what): calibration refused: \(error.localizedDescription)") }
+            func check(_ tilt: V,_ x: Double,_ y: Double,_ doing: String) {
+                rig.run()
+                let out = rig.steer(tilt,a)
+                precondition(near(out,x,y), "\(what): \(doing) reads \(out)")
+            }
+            check(palm,0,0,"resting")
+            check(.zero,0,0,"lifted hand")
+            check(palm*1.3,0,0,"a heavier hand")
+            check(V(0,shape.push,0),0,1,"full push away")
+            check(palm+V(shape.push,0,0),1,0,"full push right with the palm down")
+            check(V(0,-(shape.roll-1),0),0,-1,"rolling almost all the way back")
+
+            // "Zero" pressed with the hand on the stone keeps the calibrated flat.
+            var again = Rig()
+            again.motion.flat = a.normal; again.motion.reach = a.reach
+            again.run(palm)
+            precondition(angle(again.motion.normal!,a.normal) < 0.01, "\(what): the palm became the zero")
+        }
+    }
+    // Version 1 is stiff, so a 3.5 degree push is enough to calibrate a stone, though not a puck.
+    var stiff = Rig()
+    do { _ = try stiff.calibrate(palm:V(0,-2,0),push:3.5) }
+    catch { preconditionFailure("a 3.5 degree stone calibration was refused: \(error.localizedDescription)") }
+    var puck = Wizard()
+    puck.step = 1
+    let small = [Reading](repeating:Reading(tilt:V(3.5,0,0)),count:20)
+    do { try puck.record(small,normal:V(0,0,1)); preconditionFailure("a 3.5 degree puck tilt was accepted") }
+    catch is CalError {}
+}
 
 func stoneTests() throws {
     // Turning the whole stone must not turn the directions.
@@ -86,15 +127,16 @@ func stoneTests() throws {
     precondition(lifted == .zero, "lifted palm steers \(lifted)")
     let forward = rig.steer(V(0,8,0),a)
     precondition(near(forward,0,1), "push away reads \(forward)")
-    let back = rig.steer(V(0,-8,0),a)
-    precondition(near(back,0,-1), "full speed back should come at the calibrated tilt, got \(back)")
+    let back = rig.steer(V(0,-9,0),a)
+    precondition(near(back,0,-1), "full speed back should come soon after the calibrated tilt, got \(back)")
     let gentle = rig.steer(V(0,-4,0),a)
     precondition(gentle == .zero, "one degree past the palm is inside the dead zone, got \(gentle)")
     let sideways = rig.steer(palm+V(8,0,0),a)
     precondition(near(sideways,1,0), "push right with the palm down reads \(sideways)")
     var heavy = Rig()
-    do { _ = try heavy.calibrate(palm:V(0,-10,0)); preconditionFailure("a 10 degree palm was accepted") }
+    do { _ = try heavy.calibrate(palm:V(0,-16,0)); preconditionFailure("a 16 degree palm was accepted") }
     catch is CalError {}
+    try bothShapes()
 
     // The lean is saved with the profile; profiles saved before it still load.
     let saved = try JSONEncoder().encode(a)
