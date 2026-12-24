@@ -6,6 +6,7 @@ enum Mode: String, CaseIterable {
     case automatic = "Auto"
     case cad = "SolidCraft"
     case sculpt = "SculptForge"
+    case blender = "Blender"
     case edit = "Video editing"
     case chat = "AI chat"
     case monitor = "Monitor"
@@ -13,6 +14,7 @@ enum Mode: String, CaseIterable {
         let key = id.lowercased()
         if key == "io.tangencylabs.solidcraft" { return .cad }
         if key == "org.sculptforge.sculptforge" { return .sculpt }
+        if key == "org.blenderfoundation.blender" { return .blender }
         if ["com.lemon.lvoverseas","com.apple.finalcut","com.blackmagic-design.davinciresolve","com.blackmagic-design.davinciresolvelite"].contains(key) || key.hasPrefix("com.adobe.premierepro") { return .edit }
         if ["com.openai.codex","com.openai.chat","com.anthropic.claudefordesktop","com.openai.chatgpt"].contains(key) { return .chat }
         return .monitor
@@ -22,6 +24,7 @@ enum Mode: String, CaseIterable {
         case .automatic: return "The profile follows the active app."
         case .cad: return "Tilt orbits · turn zooms · click pans · hold fits"
         case .sculpt: return "Pointer over the model. Tilt right-drags, turn zooms."
+        case .blender: return "Tilt orbits, turn zooms. Needs the PALM add-on."
         case .edit: return "Select the timeline. Turn steps frames, click is Space, sideways tilt shuttles."
         case .chat: return "Turn or tilt scrolls, click starts or stops voice input."
         case .monitor: return "Check movements without sending commands."
@@ -29,20 +32,30 @@ enum Mode: String, CaseIterable {
     }
 }
 
+/// The line that SolidCraft's 3D mouse support and the PALM add-on for Blender connect to.
 final class Bridge {
     private var listener: NWListener?
     private var clients = [ObjectIdentifier:NWConnection]()
-    private var ready = Set<ObjectIdentifier>()
-    private(set) var status = "Waiting for SolidCraft"
+    private var apps = [ObjectIdentifier:String]() // who each client said it is
+    private static let names = ["solidcraft":"SolidCraft","blender":"Blender"]
+    private static let waiting = "Waiting for SolidCraft or Blender · 8765"
+    private(set) var status = Bridge.waiting
+    var connected: Set<String> { Set(apps.values) }
     var pan = false
+    private let port: UInt16
+    init(port: UInt16 = 8765) { self.port = port }
+    private func report() {
+        let here = connected.compactMap { Self.names[$0] }.sorted()
+        status = here.isEmpty ? Self.waiting : here.joined(separator:" and ")+" connected"
+    }
     func start() {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:8765)
+        parameters.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:NWEndpoint.Port(rawValue:port)!)
         do {
             let server = try NWListener(using:parameters)
             listener = server
             server.stateUpdateHandler = { [weak self] state in
-                if case .failed = state { self?.status = "Port 8765 is busy. Stop the old driver." }
+                if case .failed = state { self?.status = "Port 8765 is busy. Stop the old driver." } // the app's own port
             }
             server.newConnectionHandler = { [weak self] client in
                 guard let self else { return }
@@ -51,7 +64,7 @@ final class Bridge {
                 client.start(queue:.main)
                 self.receive(client, Data())
                 DispatchQueue.main.asyncAfter(deadline:.now()+4) { [weak self] in
-                    if self?.ready.contains(id) != true { self?.drop(client) }
+                    if self?.apps[id] == nil { self?.drop(client) }
                 }
             }
             server.start(queue:.main)
@@ -60,25 +73,25 @@ final class Bridge {
     private func drop(_ client:NWConnection) {
         let id = ObjectIdentifier(client)
         clients[id] = nil
-        ready.remove(id)
+        apps[id] = nil
         client.cancel()
-        if ready.isEmpty { status = "Waiting for SolidCraft · 8765" }
+        report()
     }
     private func receive(_ client:NWConnection,_ pending:Data) {
         client.receive(minimumIncompleteLength:1,maximumLength:4096) { [weak self] data,_,end,error in
             guard let self else { return }
             guard !end, error == nil, let data else { self.drop(client); return }
             let id = ObjectIdentifier(client)
-            if !self.ready.contains(id) {
+            if self.apps[id] == nil {
                 let buffer = pending+data
                 if buffer.count > 4096 { self.drop(client); return }
                 guard let lf = buffer.firstIndex(of:10) else { self.receive(client,buffer); return }
                 guard let hello = try? JSONSerialization.jsonObject(with:buffer.prefix(upTo:lf)) as? [String:Any],
-                      hello["t"] as? String == "hello", hello["app"] as? String == "solidcraft" else {
+                      hello["t"] as? String == "hello", let app = hello["app"] as? String, Self.names[app] != nil else {
                     self.drop(client); return
                 }
-                self.ready.insert(id)
-                self.status = "SolidCraft connected"
+                self.apps[id] = app
+                self.report()
                 self.write(["t":"hello","server":"TrikiCAD","device":"Triki"],to:client)
                 self.write(["t":"mode","mode":"pan","on":self.pan],to:client)
             }
@@ -92,8 +105,9 @@ final class Bridge {
             if error != nil { self?.drop(client) }
         })
     }
-    func send(_ message:[String:Any]) {
-        for id in ready { if let client = clients[id] { write(message,to:client) } }
+    /// To one app's clients, or to all.
+    func send(_ message:[String:Any],to app:String? = nil) {
+        for (id,name) in apps where app == nil || app == name { if let client = clients[id] { write(message,to:client) } }
     }
 }
 
@@ -167,15 +181,20 @@ final class Outputs {
             bridge.send(["t":"mode","mode":"pan","on":pan])
         }
     }
-    /// Sets SolidCraft's view outright: radians of yaw, pitch and roll.
-    func look(_ view:V) { control.look(yaw:view.x,pitch:view.y,roll:view.z) }
+    /// Which of the bridge's apps a profile is for.
+    private func app(_ context:Context) -> String { context == .blender ? "blender" : "solidcraft" }
+    /// Sets the app's view outright: radians of yaw, pitch and roll.
+    func look(_ view:V,context:Context) {
+        if context == .blender { bridge.send(["t":"look","yaw":view.x,"pitch":view.y,"roll":view.z],to:app(context)) }
+        else { control.look(yaw:view.x,pitch:view.y,roll:view.z) }
+    }
     /// Drags the view by so many points, right and down, as the stone in the hand turns.
     func orbit(_ points:SIMD2<Double>,context:Context) {
         if context == .sculpt { drag(points); return }
         setPan(false)
-        bridge.send(["t":"axis","x":points.x,"y":points.y])
+        bridge.send(["t":"axis","x":points.x,"y":points.y],to:app(context))
     }
-    func action(_ action:Action,pid:pid_t)->String {
+    func action(_ action:Action,context:Context,pid:pid_t)->String {
         switch action {
         case .none:break
         case .click:
@@ -185,7 +204,7 @@ final class Outputs {
                 e?.flags = []; e?.setIntegerValueField(.mouseEventClickState,value:1)
                 e?.post(tap:.cghidEventTap)
             }
-        case .fit:bridge.send(["t":"view","name":"fit"])
+        case .fit:bridge.send(["t":"view","name":"fit"],to:app(context))
         case .dictate:return dictate()
         case .play:key(49,pid:pid)
         case .cut:key(40,pid:pid,flags:.maskCommand)
@@ -206,14 +225,14 @@ final class Outputs {
         case .orbit,.pan:
             setPan(tool == .pan)
             // More than SolidCraft orbits in a second would queue there and turn on after the stone is level.
-            let points = tool == .orbit ? Air.within(delta,dt:dt) : delta
-            if points != .zero {bridge.send(["t":"axis","x":points.x,"y":points.y])}
-            if zoom != 0 && tool.zoomsOnTurn {bridge.send(["t":"zoom","d":zoom])}
+            let points = tool == .orbit && context == .cad ? Air.within(delta,dt:dt) : delta
+            if points != .zero {bridge.send(["t":"axis","x":points.x,"y":points.y],to:app(context))}
+            if zoom != 0 && tool.zoomsOnTurn {bridge.send(["t":"zoom","d":zoom],to:app(context))}
         case .zoom:
             let d = axes.y*dt*gain*14
-            if context == .cad {
+            if context.bridged {
                 setPan(false)
-                if d != 0 {bridge.send(["t":"zoom","d":d])}
+                if d != 0 {bridge.send(["t":"zoom","d":d],to:app(context))}
             } else {scroll(d*10)}
         case .sculpt:
             if delta != .zero {drag(delta)}

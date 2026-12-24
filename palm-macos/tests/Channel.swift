@@ -131,9 +131,59 @@ func channelTests() throws {
     server.answer = "{\"ok\":true,\"result\":{}}"
     control.look(yaw:1,pitch:0,roll:0); control.settle()
     precondition(control.problem == nil)
+    #if canImport(Network)
+    // What is meant for one app's view does not move the other's.
+    try bridgeTests()
+    #endif
+
     // Files left behind by a SolidCraft that has quit.
     try "1\n".write(to:directory.appendingPathComponent("current.port"),atomically:true,encoding:.utf8)
     try "0123abcd\n".write(to:directory.appendingPathComponent("1.token"),atomically:true,encoding:.utf8)
     precondition(!SolidControl(directory:directory).answers())
     print("PASS channel: token, view, tilt limit, latest wins, reconnect, refusal")
 }
+
+#if canImport(Network)
+/// Connects as SolidCraft and as the Blender add-on do, and collects what each is told.
+func bridgeTests() throws {
+    let port: UInt16 = 18765
+    let bridge = Bridge(port:port)
+    bridge.start()
+    func spin(_ seconds: Double) { RunLoop.main.run(until:Date().addingTimeInterval(seconds)) }
+    func client(_ app: String) -> Int32 {
+        let fd = socket(AF_INET,SOCK_STREAM,0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let joined = withUnsafePointer(to:&address) { $0.withMemoryRebound(to:sockaddr.self,capacity:1) {
+            connect(fd,$0,socklen_t(MemoryLayout<sockaddr_in>.size))
+        } }
+        precondition(joined == 0,"no bridge")
+        let hello = "{\"t\":\"hello\",\"app\":\"\(app)\"}\n"
+        _ = hello.withCString { send(fd,$0,strlen($0),0) }
+        var patience = timeval(tv_sec:0,tv_usec:100_000)
+        setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&patience,socklen_t(MemoryLayout<timeval>.size))
+        return fd
+    }
+    func heard(_ fd: Int32) -> String {
+        var all = [UInt8](), chunk = [UInt8](repeating:0,count:4096)
+        while case let count = recv(fd,&chunk,chunk.count,0), count > 0 { all += chunk[0..<count] }
+        return String(decoding:all,as:UTF8.self)
+    }
+    spin(0.3)
+    let solid = client("solidcraft"), blender = client("blender")
+    spin(0.3)
+    precondition(bridge.connected == ["solidcraft","blender"],"\(bridge.connected) \(bridge.status)")
+    _ = heard(solid); _ = heard(blender)
+    bridge.send(["t":"zoom","d":1],to:"blender")
+    bridge.send(["t":"zoom","d":2],to:"solidcraft")
+    spin(0.3)
+    let s = heard(solid), b = heard(blender)
+    precondition(b.contains("\"d\":1") && !b.contains("\"d\":2") && s.contains("\"d\":2") && !s.contains("\"d\":1"),"solid \(s) blender \(b)")
+    close(blender); spin(0.3)
+    precondition(bridge.connected == ["solidcraft"] && bridge.status == "SolidCraft connected",bridge.status)
+    close(solid); spin(0.3)
+    print("PASS bridge: two apps, each told its own")
+}
+#endif

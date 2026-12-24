@@ -136,7 +136,7 @@ struct Main: View {
                         Text("One").tag("One"); Text("v6").tag("v6"); Text("PALM D").tag("PALM D"); Text("Other").tag("Другой")
                     }.pickerStyle(.segmented).disabled(c.wizard != nil)
                     if c.stone {
-                        Text("One calibration serves both hands. On the desk, hold the button and turn the stone to straighten it without zooming. In SolidCraft and SculptForge a click lifts the stone into your hand and the model turns with it; another click returns it to the desk. SculptForge ignores sideways lean. A hold opens the menu, on the desk and in the hand.")
+                        Text("One calibration serves both hands. On the desk, hold the button and turn the stone to straighten it without zooming. In SolidCraft, Blender and SculptForge a click lifts the stone into your hand and the model turns with it; another click returns it to the desk. SculptForge ignores sideways lean. A hold opens the menu, on the desk and in the hand.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     if let w = c.wizard {
@@ -185,6 +185,7 @@ struct Main: View {
             HStack {
                 Label(c.bridgeStatus,systemImage:"cube")
                 Spacer()
+                Button("Blender add-on") { c.showAddOn() }.help("For Blender: drag the file onto its window")
                 Button("Handy") { NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications/Handy.app")) }
                 Button(c.trusted ? "Accessibility ✓":"Accessibility…") { askAccess() }
                 Button { open("x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") } label: { Image(systemName:"antenna.radiowaves.left.and.right") }.help("Bluetooth settings")

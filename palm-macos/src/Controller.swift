@@ -250,15 +250,27 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     /// Commands go to this app: it has a profile and the chosen mode allows it.
     private func allows(_ id:String) -> Bool { mode == .automatic || (mode != .monitor && mode == Mode.forApp(id)) }
-    private func lifts(_ context:Context) -> Bool { stone && context.spatial && (trusted || context == .cad) }
+    private func lifts(_ context:Context) -> Bool { stone && context.spatial && (trusted || context.bridged) }
+    private var blenderMissing: Bool { !outputs.bridge.connected.contains("blender") }
+    private static let addOnNeeded = "Blender is not connected. Enable the PALM add-on in Blender."
+    /// Shows the add-on that ships in the app, to be dropped onto Blender's window.
+    func showAddOn() {
+        if let url = Bundle.main.url(forResource:"palm_blender",withExtension:"py") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        detail = "Drag palm_blender.py onto Blender's window, tick Enable on Install, then OK."
+    }
     private func light(_ on:Bool) {
         lit = on
         guard let p = peripheral, let led else { return }
         p.writeValue(Data([on ? 1 : 0]),for:led,type:led.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
     }
     private func lift(_ a:Alignment,context:Context,app:pid_t) {
-        // SolidCraft's view can be set outright, so the model there lies exactly as the stone does.
-        let direct = context == .cad && outputs.control.answers()
+        if context == .blender && blenderMissing {
+            detail = Self.addOnNeeded
+            toast("Blender is not connected","Enable the PALM add-on in Blender","exclamationmark.triangle")
+            return
+        }
+        // SolidCraft's and Blender's views can be set outright, so the model lies exactly as the stone does.
+        let direct = context == .cad ? outputs.control.answers() : context == .blender
         air = Air(a,pose:tracked ?? Pose(a,heading:heading),bias:motion.bias,direct:direct)
         flightApp = app; flightContext = context; flying = true
         disarm(); pulse(.mode)
@@ -289,7 +301,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func carryOut(_ action:Action,tool:Tool,context:Context,app:pid_t) {
         guard action != .none else { return }
         let allowed = trusted || action == .dictate || action == .fit
-        let result = allowed ? outputs.action(action,pid:app) : "Accessibility permission needed"
+        let result = allowed ? outputs.action(action,context:context,pid:app) : "Accessibility permission needed"
         if allowed && (result == action.title || result == "Voice input toggled") {pulse(.action)}
         detail = result == action.title ? "Last command: "+result : result
         toast(result,context.title+" · "+tool.title,tool.icon)
@@ -372,7 +384,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         switch event {
         case .none, .click: break
         case .turn(let points): if stays { outputs.orbit(points,context:context) }
-        case .look(let view): if stays { outputs.look(view) }
+        case .look(let view): if stays { outputs.look(view,context:context) }
         case .hold:
             // A hold means the menu, in the hand as on the desk.
             if radial != nil { closeRing() }
@@ -502,7 +514,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             }
             return
         }
-        let native = context == .cad && tool != .pointer
+        let native = context.bridged && tool != .pointer
+        if native && context == .blender && blenderMissing {
+            if status != Self.addOnNeeded {
+                status = Self.addOnNeeded
+                toast("Blender is not connected","Enable the PALM add-on in Blender","exclamationmark.triangle")
+            }
+            return
+        }
         guard trusted || native else {
             let warning = "No Accessibility permission: cursor and scrolling don't work."
             if status != warning {

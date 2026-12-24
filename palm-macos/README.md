@@ -18,11 +18,15 @@ open PALM.app
 
 Press Connect, then calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting “Agents through MCP”. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
 
+## Blender
+
+PALM moves Blender's view through a small add-on; nothing in the scene is changed. Click “Blender add-on” at the bottom of the PALM window, drag `palm_blender.py` onto Blender's window, tick “Enable on Install” and press OK. The status line then says “Blender connected”. In Blender, tilt orbits, pans and zooms the largest 3D view, the menu has “Fit model to window” (Blender's View All), and on a PALM D a click lifts the stone into the hand: the view then lies exactly as the stone does, with Z up. Needs Blender 4.2 or newer; tested against Blender 5.3 run as a Python module (`python tests/blender_test.py` with `pip install bpy`), not yet with its window on screen.
+
 ## Menu at the cursor
 
-Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it, or point at it with the trackpad or mouse and click there. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft and SculptForge a hold always opens it, on the desk and in the hand, and it also has the profile's action. A hold on the desk does not wait for a level stone. Where the menu cannot open, a note says why.
+Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it, or point at it with the trackpad or mouse and click there. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft, Blender and SculptForge a hold always opens it, on the desk and in the hand, and it also has the profile's action. A hold on the desk does not wait for a level stone. Where the menu cannot open, a note says why.
 
-The cursor, scrolling and clicks need Accessibility permission. With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named “PALM Local” (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, SculptForge, video editors and chats, control is off until you turn it on under Apps, Desktop.
+The cursor, scrolling and clicks need Accessibility permission. With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named “PALM Local” (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, Blender, SculptForge, video editors and chats, control is off until you turn it on under Apps, Desktop.
 
 Triki's green light is switched on by the app while the button is down.
 
@@ -41,7 +45,7 @@ Choose **PALM D** as the enclosure (Enclosure) and calibrate with the nose of th
 
 ### In the hand
 
-In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up and the model turns with it, one to one.
+In SolidCraft, Blender and SculptForge a click lifts the stone into the hand: pick it up and the model turns with it, one to one.
 
 - The view is worked out from how the stone lies, not added up from its movements, so bringing the stone back brings the view back.
 - In SolidCraft the view is set outright over its control channel, so the model lies as the stone does at every moment, sideways lean included, however fast you turn it: the stone resting with its nose to the screen is the front view, its sole toward you is the bottom view. Only the view's direction is set; pan and zoom stay as they are.
@@ -55,7 +59,7 @@ In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up 
 
 The Device tab draws the stone as it lies, seen from your seat, and names the side of the model it shows: “front” is the stone resting with its nose to the screen. If the drawing and the stone disagree, point the nose at the screen and press Set Zero.
 
-In SolidCraft the stone is one to one. Where the view is dragged, in SculptForge and without the channel, “Speed” in the profile sets how far the model turns.
+In SolidCraft and Blender the stone is one to one. Where the view is dragged, in SculptForge and without the channel, “Speed” in the profile sets how far the model turns.
 
 This has been tested with simulated sensor data only, not yet with a printed PALM D.
 

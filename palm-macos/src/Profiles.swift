@@ -63,7 +63,9 @@ enum Action:String,CaseIterable,Codable {
     }
 }
 enum Context:String,CaseIterable,Codable {
-    case desktop = "Рабочий стол", cad = "SolidCraft", sculpt = "SculptForge", premiere = "Premiere Pro", capcut = "CapCut", video = "Resolve / Final Cut", chat = "Чаты"
+    case desktop = "Рабочий стол", cad = "SolidCraft", sculpt = "SculptForge", blender = "Blender", premiere = "Premiere Pro", capcut = "CapCut", video = "Resolve / Final Cut", chat = "Чаты"
+    /// Apps the view is moved in by messages to them, not by the mouse.
+    var bridged:Bool { self == .cad || self == .blender }
     var title:String {
         switch self {
         case .desktop:return "Desktop"
@@ -72,12 +74,13 @@ enum Context:String,CaseIterable,Codable {
         }
     }
     /// Apps with a model to turn, where a PALM D stone can be lifted.
-    var spatial:Bool { self == .cad || self == .sculpt }
+    var spatial:Bool { bridged || self == .sculpt }
     static func match(_ bundle:String)->Context {
         let id = bundle.lowercased()
         switch Mode.forApp(id) {
         case .cad:return .cad
         case .sculpt:return .sculpt
+        case .blender:return .blender
         case .edit:return id.hasPrefix("com.adobe.premierepro") ? .premiere : id == "com.lemon.lvoverseas" ? .capcut : .video
         case .chat:return .chat
         default:return .desktop
@@ -85,7 +88,7 @@ enum Context:String,CaseIterable,Codable {
     }
     var tools:[Tool] {
         switch self {
-        case .cad:return [.orbit,.pan,.zoom,.pointer]
+        case .cad,.blender:return [.orbit,.pan,.zoom,.pointer]
         case .sculpt:return [.sculpt,.zoom,.pointer]
         case .desktop:return [.pointer,.scroll]
         case .chat:return [.scroll,.pointer]
@@ -94,14 +97,14 @@ enum Context:String,CaseIterable,Codable {
     }
     var actions:[Action] {
         switch self {
-        case .cad:return [.fit,.click,.none]
+        case .cad,.blender:return [.fit,.click,.none]
         case .sculpt,.desktop:return [.click,.none]
         case .chat:return [.dictate,.click,.none]
         default:return [.play,.back,.next]+(self == .premiere ? [.cut] : [])+[.click,.none]
         }
     }
     var defaults: Mapping {
-        Mapping(tools:Array(tools.prefix(self == .cad ? 3 : self == .sculpt ? 1 : 2)), action:actions[0], tapCycles:self != .desktop && self != .chat)
+        Mapping(tools:Array(tools.prefix(bridged ? 3 : self == .sculpt ? 1 : 2)), action:actions[0], tapCycles:self != .desktop && self != .chat)
     }
 }
 struct Mapping:Codable {

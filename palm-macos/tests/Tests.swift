@@ -65,7 +65,11 @@ import simd
         let moved = (0..<100).reduce(SIMD2<Double>.zero) {v,_ in v+pointer.move(SIMD2(0.01,0.02),dt:0.02,gain:1)}
         precondition(moved == SIMD2(25,-50))
         precondition(pointer.move(.zero,dt:0.02,gain:1) == .zero && pointer.remainder == .zero)
-        print("PASS 7 profiles, click mapping, desktop lock, app routing, haptic cues, cursor integration and stop")
+        let blender = "org.blenderfoundation.blender"
+        precondition(Mode.forApp(blender) == .blender && prefs.context(blender,own:own) == .blender)
+        precondition(Context.allCases.filter(\.bridged) == [.cad,.blender] && Context.allCases.filter(\.spatial) == [.cad,.sculpt,.blender])
+        precondition(Preferences().map(.blender).tools == [.orbit,.pan,.zoom] && Preferences().map(.blender).action == .fit)
+        print("PASS 8 profiles, click mapping, desktop lock, app routing, haptic cues, cursor integration and stop")
         var jog = Jog()
         let frames = (0..<50).map { _ in jog.frames(rate:40,dt:0.02,sensitivity:1) }.reduce(0,+)
         precondition(frames == 10)
