@@ -20,7 +20,7 @@ Press Connect, then calibrate at rest, right tilt, forward tilt and clockwise tw
 
 ## Menu at the cursor
 
-Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft and SculptForge a hold always opens it, on the desk and in the hand, and it also has the profile's action. A hold on the desk does not wait for a level stone. Where the menu cannot open, a note says why.
+Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it, or point at it with the trackpad or mouse and click there. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft and SculptForge a hold always opens it, on the desk and in the hand, and it also has the profile's action. A hold on the desk does not wait for a level stone. Where the menu cannot open, a note says why.
 
 The cursor, scrolling and clicks need Accessibility permission. With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named “PALM Local” (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, SculptForge, video editors and chats, control is off until you turn it on under Apps, Desktop.
 
@@ -50,7 +50,7 @@ In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up 
 - SculptForge takes no roll either: there the view moves on from where it was too.
 - The view holds still while the button is down, so a click does not shake it.
 - A still hold opens the menu. Tip the stone toward an item and click. Picking a tool sends the stone back to the desk; “Fit model to window” keeps it in the hand.
-- Click again and put the stone down. Desk control returns once it has rested there.
+- Click again and put the stone down. Desk control returns once it has rested there, with the profile's first tool (orbit in SolidCraft).
 - Pausing or leaving the app also ends it.
 
 The Device tab draws the stone as it lies, seen from your seat, and names the side of the model it shows: “front” is the stone resting with its nose to the screen. If the drawing and the stone disagree, point the nose at the screen and press Set Zero.

@@ -194,6 +194,13 @@ struct Ring {
     let count:Int
     private(set) var pick:Int
     init(count:Int,current:Int) { self.count = count; pick = current }
+    /// The item under a pointer so many points right of and above the middle, if any.
+    static func item(at offset:SIMD2<Double>,count:Int) -> Int? {
+        let radius = simd_length(offset)
+        guard count > 0, radius > 50, radius < 160 else { return nil }
+        let turns = atan2(offset.x,offset.y)/(2*Double.pi)
+        return (Int((turns*Double(count)).rounded())+count) % count
+    }
     mutating func tilt(_ axes:SIMD2<Double>) {
         guard count > 0, simd_length(axes) > 0.15 else { return }
         let turns = atan2(axes.x,axes.y)/(2*Double.pi)

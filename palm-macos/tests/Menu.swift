@@ -27,6 +27,13 @@ func menuTests() throws {
     five.tilt(SIMD2(0.95,0.31)) // 72 degrees clockwise from the top
     precondition(five.pick == 1)
 
+    // A pointer over the menu names the item there; the middle and outside name none.
+    for (offset,item) in [(SIMD2(0.0,104),0),(SIMD2(104.0,0),1),(SIMD2(0.0,-104),2),(SIMD2(-104.0,0),3),(SIMD2(-30.0,110),0)] {
+        precondition(Ring.item(at:offset,count:4) == item,"\(offset) is \(String(describing:Ring.item(at:offset,count:4)))")
+    }
+    precondition(Ring.item(at:SIMD2(99,32),count:5) == 1) // 72 degrees clockwise from the top
+    precondition(Ring.item(at:SIMD2(10,-12),count:4) == nil && Ring.item(at:SIMD2(0,175),count:4) == nil && Ring.item(at:SIMD2(0,104),count:0) == nil)
+
     // A press held still opens the menu once; turning a stone while holding does not.
     var hold = Hold()
     func run(_ h:inout Hold,held:Bool,turned:Double = 0,from:Double,to:Double) -> Int {

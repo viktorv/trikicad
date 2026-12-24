@@ -90,6 +90,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let items:[Choice]; var ring:Ring; let context:Context, app:pid_t
         var touched:Double
         var released:Bool // false while the press that opened it is still down
+        var pointed:Int? // the item clicked with the trackpad or mouse, until the next sample takes it
     }
     private var radial:OpenRing?
     private var hold = Hold()
@@ -105,6 +106,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if (0.25...2.0).contains(saved) { gain = saved }
         status = "Connect Triki and leave the "+thing+" still for a second."
         outputs.bridge.start()
+        wheel.over = { [weak self] item in self?.hover(item) }
+        wheel.chosen = { [weak self] item in self?.point(item) }
         timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { [weak self] _ in self?.tick() }
     }
     func load() {
@@ -297,34 +300,48 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let ring = Ring(count:items.count,current:items.firstIndex(of:.tool(tool)) ?? 0)
         radial = OpenRing(items:items,ring:ring,context:context,app:app,touched:t,released:!holding)
         pulse(.mode)
-        status = "Menu · tilt toward an item and click."
+        status = "Menu · tilt or point to an item and click."
         wheel.show(items,pick:ring.pick)
     }
     private func closeRing() {
         guard radial != nil else { return }
         radial = nil; wheel.hide(); disarm()
     }
+    private func hover(_ item:Int) {
+        guard var r = radial, item < r.items.count else { return }
+        r.touched = now
+        if r.ring.pick != item { r.ring = Ring(count:r.items.count,current:item); wheel.show(r.items,pick:item) }
+        radial = r
+    }
+    private func point(_ item:Int) {
+        if radial == nil { wheel.hide() } // the preview from the profile editor
+        else { radial?.pointed = item }
+    }
+    private func take(_ item:Choice,from r:OpenRing) -> Choice {
+        announce = false; closeRing()
+        let tool = selected[r.context] ?? prefs.map(r.context).tools[0]
+        switch item {
+        case .tool(let next):
+            if next != tool {pulse(.mode)}
+            selected[r.context] = next; currentTool = next.title
+            toast(next.title,r.context.title+" · "+next.hint,next.icon)
+        case .action(let action): carryOut(action,tool:tool,context:r.context,app:r.app)
+        }
+        return item
+    }
     /// While the menu is open, tilting picks, a click takes the pick and another hold closes.
     /// Returns what was taken.
     @discardableResult
     private func steer(_ reading:Reading,_ axes:SIMD2<Double>,_ t:Double) -> Choice? {
         guard var r = radial else { return nil }
+        if let i = r.pointed, i < r.items.count { return take(r.items[i],from:r) }
         // A press jolts the stone, so the pick holds still while the button is down.
         if reading.held { r.touched = t; radial = r; return nil }
         if !r.released { r.released = true; radial = r; return nil }
         if let duration = reading.click {
-            let item = r.items[r.ring.pick]
+            if duration < 0.6 { return take(r.items[r.ring.pick],from:r) }
             announce = false; closeRing()
-            guard duration < 0.6 else { return nil }
-            let tool = selected[r.context] ?? prefs.map(r.context).tools[0]
-            switch item {
-            case .tool(let next):
-                if next != tool {pulse(.mode)}
-                selected[r.context] = next; currentTool = next.title
-                toast(next.title,r.context.title+" · "+next.hint,next.icon)
-            case .action(let action): carryOut(action,tool:tool,context:r.context,app:r.app)
-            }
-            return item
+            return nil
         }
         let before = r.ring.pick
         r.ring.tilt(axes)
@@ -377,6 +394,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         air = flight
         if flying != !flight.landing {
             flying = !flight.landing
+            // Put back with a click, the stone orbits again, whatever tool was in use before.
+            if !flying && picked == nil && stays { selected[context] = nil }
             currentTool = flying ? "In hand" : "Landing"
             status = flying ? Self.inHand : "Put the stone on the desk and let go."
             if let picked { toast(picked.title,"Put the stone on the desk",picked.icon) }
