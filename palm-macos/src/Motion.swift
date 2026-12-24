@@ -146,29 +146,29 @@ struct CalError: LocalizedError {
 
 struct Wizard {
     private static let puckHints = [
-        "Поставь шайбу на стол и отпусти. Запиши одну секунду покоя.",
-        "Наклони правый край вниз на 10–17°. Удерживай наклон и нажми запись.",
-        "Приподними ближний край. Удерживай наклон к экрану и нажми запись.",
-        "Вернись в центр. Нажми запись и плавно поверни шайбу по часовой на 30–45°."
+        "Put the puck on the desk and let go. Record one second of rest.",
+        "Tilt the right edge down 10–17°. Hold it and press Record.",
+        "Raise the near edge. Hold the tilt toward the screen and press Record.",
+        "Return to level. Press Record and turn the puck clockwise smoothly, 30–45°."
     ]
     private static let stoneHints = [
-        "Поверни камень носом к экрану и убери руку. Запиши одну секунду покоя.",
-        "Без ладони нажми пальцем на правый бок, как будешь наклонять в работе (7–10°). Удерживай и нажми запись.",
-        "Так же, без ладони, нажми на дальний край, к экрану. Удерживай и нажми запись.",
-        "Отпусти камень. Нажми запись и плавно поверни его по часовой на 30–45°.",
-        "Поверни камень носом к экрану, положи ладонь как при работе и не рули. Нажми запись."
+        "Point the stone's nose at the screen and take your hand away. Record one second of rest.",
+        "Without your palm, press the right side with a finger, tipping as you will in use (7–10°). Hold and press Record.",
+        "The same without your palm: press the far edge, toward the screen. Hold and press Record.",
+        "Let go of the stone. Press Record and turn it clockwise smoothly, 30–45°.",
+        "Point the nose at the screen, rest your palm as in use and don't steer. Press Record."
     ]
     var stone: Bool
     var step = 0
     var draft = Alignment(normal:.zero,right:.zero,forward:.zero,clockwise:1,noise:2,rest:1)
     private var rightTurn = Heading(), forwardTurn = Heading()
     init(stone: Bool = false) { self.stone = stone; if stone { draft.lean = .zero } } // marks a stone profile
-    var steps: [String] { ["Покой","Вправо","К экрану","По часовой"]+(stone ? ["Ладонь"] : []) }
+    var steps: [String] { ["Rest","Right","Away","Clockwise"]+(stone ? ["Palm"] : []) }
     var hint: String { (stone ? Self.stoneHints : Self.puckHints)[step] }
     var done: Bool { step == steps.count }
     mutating func record(_ readings:[Reading], normal:V, heading: Heading = Heading()) throws {
         guard readings.count >= 15, !readings.contains(where: { $0.held }) else {
-            throw CalError("Проверь связь и отпусти кнопку Triki. Повтори запись.")
+            throw CalError("Check the connection and release the Triki button. Record again.")
         }
         let avg = readings.reduce(V.zero) { $0 + $1.tilt } / Double(readings.count)
         let steady = readings.allSatisfy { magnitude($0.tilt-avg) < 2.4 }
@@ -176,34 +176,34 @@ struct Wizard {
         case 0:
             let peak = readings.map { magnitude($0.tilt) }.max()!
             let drift = readings.map { abs($0.twist) }.max()!
-            guard peak < 3, drift < 9 else { throw CalError((stone ? "Камень двигался." : "Шайба двигалась.")+" Сбрось ноль и повтори.") }
+            guard peak < 3, drift < 9 else { throw CalError((stone ? "The stone moved." : "The puck moved.")+" Set zero and try again.") }
             draft.normal = normal
             draft.rest = max(1.0,peak+0.6)
             draft.noise = max(2,drift+1.5)
         case 1,2:
             let least = stone ? 3.0 : 4.0
             guard (least...30).contains(magnitude(avg)), steady else {
-                throw CalError("Удерживай наклон \(Int(least))–30° неподвижно всю секунду.")
+                throw CalError("Hold a tilt of \(Int(least))–30° still for the whole second.")
             }
             if step == 1 { draft.right = avg; rightTurn = heading }
             else {
                 draft.forward = avg; forwardTurn = heading
-                guard draft.valid() else { throw CalError("Оси слишком близки. Наклони строго к экрану.") }
+                guard draft.valid() else { throw CalError("The two directions are too close. Tilt straight toward the screen.") }
             }
         case 3:
             let net = readings.reduce(0.0) { $0+$1.twist*$1.dt }
             let total = readings.reduce(0.0) { $0+abs($1.twist)*$1.dt }
-            guard abs(net) > 9, abs(net) > 0.8*total else { throw CalError("Поверни по часовой во время записи, без возврата.") }
+            guard abs(net) > 9, abs(net) > 0.8*total else { throw CalError("Turn clockwise while recording, without turning back.") }
             draft.clockwise = net > 0 ? 1 : -1
             // The sense of rotation is known now, so express both directions as they were at zero.
             draft.right = rightTurn.straighten(draft.right,around:draft.normal,sense:draft.clockwise)
             draft.forward = forwardTurn.straighten(draft.forward,around:draft.normal,sense:draft.clockwise)
         case 4 where stone:
             guard magnitude(avg) <= 14, steady else {
-                throw CalError("Ладонь наклоняет камень слишком сильно или он качается. Положи её легче и замри.")
+                throw CalError("Your palm leans the stone too much, or it rocks. Rest it more lightly and hold still.")
             }
             draft.lean = heading.straighten(avg,around:draft.normal,sense:draft.clockwise)
-        default: throw CalError("Начни калибровку заново.")
+        default: throw CalError("Start the calibration again.")
         }
         step += 1
     }

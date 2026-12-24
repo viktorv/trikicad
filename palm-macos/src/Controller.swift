@@ -5,11 +5,11 @@ import ApplicationServices
 
 final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     @Published var editing = false; @Published var index = 0; @Published var choice = Context.desktop
-    @Published var link = "Нет подключения"
+    @Published var link = "Not connected"
     @Published var active = false
     @Published var live = false
     @Published var ready = false
-    @Published var status = "Подключи Triki и оставь шайбу в покое на секунду."
+    @Published var status = "Connect Triki and leave the puck still for a second."
     @Published var detail = ""
     @Published var target = ""
     @Published var paused = false { didSet { pid = -1; disarm() } }
@@ -20,7 +20,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var prefs = (try? JSONDecoder().decode(Preferences.self,from:UserDefaults.standard.data(forKey:"preferences") ?? Data())) ?? Preferences() {
         didSet {UserDefaults.standard.set(try? JSONEncoder().encode(prefs),forKey:"preferences"); selected.removeAll(); pid = -1; disarm()}
     }
-    @Published var currentTool = "Ожидание"
+    @Published var currentTool = "Waiting"
     private var selected = [Context:Tool]()
     private let hud = HUD()
     func pulse(_ event:Feedback, test:Bool = false) {
@@ -38,7 +38,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     /// PALM D turns and rocks as a whole, unlike the puck enclosures.
     var stone: Bool { mount == "PALM D" }
-    var thing: String { stone ? "камень" : "шайбу" }
+    var thing: String { stone ? "stone" : "puck" }
     /// Clockwise degrees the stone has been turned since its nose faced the screen.
     @Published var nose = 0.0
     @Published var profile: Alignment?
@@ -103,7 +103,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         super.init()
         let saved = UserDefaults.standard.double(forKey:"gain")
         if (0.25...2.0).contains(saved) { gain = saved }
-        status = "Подключи Triki и оставь "+thing+" в покое на секунду."
+        status = "Connect Triki and leave the "+thing+" still for a second."
         outputs.bridge.start()
         timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { [weak self] _ in self?.tick() }
     }
@@ -129,7 +129,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if wizard != nil { wizard = Wizard(stone:stone); heading = Heading() }
         if heading.turned == 0 { nose = 0 }
         progress = nil; hint = ""; buffer.removeAll()
-        status = stone && heading.turned == 0 ? "Поверни камень носом к экрану и отпусти на секунду." : "Отпусти "+thing+" на секунду для установки нуля."
+        status = stone && heading.turned == 0 ? "Point the stone's nose at the screen and let go for a second." : "Let go of the "+thing+" for a second to set zero."
     }
     /// The user's own zero, with the stone's nose toward the screen. A zero after a lost packet keeps the heading.
     func recenter() { air = nil; heading = Heading(); zero() }
@@ -149,86 +149,86 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         do {
             try w.record(buffer,normal:n,heading:heading)
             if w.done {
-                guard w.draft.valid() else { throw CalError("Повтори калибровку.") }
+                guard w.draft.valid() else { throw CalError("Calibrate again.") }
                 let data = try JSONEncoder().encode(w.draft)
                 UserDefaults.standard.set(data,forKey:key)
                 profile = w.draft; wizard = nil; tracked = nil; disarm()
-                detail = "Калибровка сохранена · "+mount
-                status = "Верни "+thing+" в исходное положение."
+                detail = "Calibration saved · "+mount
+                status = "Put the "+thing+" back as it was."
             } else { wizard = w }
         } catch { hint = error.localizedDescription }
     }
     func connect() {
-        active = true; started = now; link = "Проверка Bluetooth…"
+        active = true; started = now; link = "Checking Bluetooth…"
         // In the background macOS may nap an app, and a stalled stream resets the zero.
-        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Чтение датчика Triki") }
+        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Reading the Triki sensor") }
         if let manager = central { centralManagerDidUpdateState(manager) }
         else { central = CBCentralManager(delegate:self,queue:.main) }
     }
-    func stop(_ message: String = "Нет подключения") {
+    func stop(_ message: String = "Not connected") {
         active = false; central?.stopScan()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
         peripheral = nil; rx = nil; led = nil; lit = false; profile = nil; shown = nil
         decoder = Decoder(); last = 0; live = false; cancel(); recenter()
-        link = message; detail = ""; target = ""; status = "Подключи Triki и оставь "+thing+" в покое на секунду."
+        link = message; detail = ""; target = ""; status = "Connect Triki and leave the "+thing+" still for a second."
     }
     private func tick() {
         let check = AXIsProcessTrusted()
         if trusted != check { trusted = check; disarm() }
         if bridgeStatus != outputs.bridge.status { bridgeStatus = outputs.bridge.status }
         guard active else { return }
-        if last == 0 && now-started > 18 { stop("Нет данных. Проверь заряд и закрой другие драйверы."); return }
-        if last > 0 && now-last > 5 { stop("Потеряна связь. Подключи Triki ещё раз."); return }
-        if live && now-last > 0.35 { live = false; zero(); link = "Поток остановлен" }
+        if last == 0 && now-started > 18 { stop("No data. Check the battery and close other drivers."); return }
+        if last > 0 && now-last > 5 { stop("Connection lost. Connect Triki again."); return }
+        if live && now-last > 0.35 { live = false; zero(); link = "Data stopped" }
     }
     func centralManagerDidUpdateState(_ central:CBCentralManager) {
         guard active else { return }
         switch central.state {
         case .poweredOn:
             guard peripheral == nil else { return }
-            started = now; link = "Ищу Triki…"
+            started = now; link = "Looking for Triki…"
             central.scanForPeripherals(withServices:nil)
-        case .poweredOff: stop("Включи Bluetooth на Mac")
-        case .unauthorized: stop("Разреши Bluetooth в настройках конфиденциальности")
-        case .unsupported: stop("Bluetooth LE недоступен")
-        default: link = "Ожидаю Bluetooth…"
+        case .poweredOff: stop("Turn on Bluetooth on the Mac")
+        case .unauthorized: stop("Allow Bluetooth in Privacy settings")
+        case .unsupported: stop("Bluetooth LE is not available")
+        default: link = "Waiting for Bluetooth…"
         }
     }
     func centralManager(_ central:CBCentralManager,didDiscover p:CBPeripheral,advertisementData data:[String:Any],rssi RSSI:NSNumber) {
         guard active, peripheral == nil, [p.name,data[CBAdvertisementDataLocalNameKey] as? String].compactMap({$0}).contains(where:{$0.lowercased().hasPrefix("triki")}) else { return }
         central.stopScan(); peripheral = p; p.delegate = self
-        load(); started = now; link = "Подключаюсь…"; central.connect(p)
+        load(); started = now; link = "Connecting…"; central.connect(p)
     }
     func centralManager(_ central:CBCentralManager,didConnect p:CBPeripheral) {
         if p === peripheral { p.discoverServices([service]) }
     }
     func centralManager(_ central:CBCentralManager,didFailToConnect p:CBPeripheral,error:Error?) {
-        if p === peripheral { stop("Не удалось подключиться") }
+        if p === peripheral { stop("Could not connect") }
     }
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral p:CBPeripheral,error:Error?) {
-        if p === peripheral { stop("Triki отключён") }
+        if p === peripheral { stop("Triki disconnected") }
     }
     func peripheral(_ p:CBPeripheral,didDiscoverServices error:Error?) {
         guard p === peripheral else { return }
-        guard let s = p.services?.first(where:{$0.uuid == service}) else { stop("Сервис Triki не найден"); return }
+        guard let s = p.services?.first(where:{$0.uuid == service}) else { stop("Triki service not found"); return }
         p.discoverCharacteristics([input,output,lamp],for:s)
     }
     func peripheral(_ p:CBPeripheral,didDiscoverCharacteristicsFor s:CBService,error:Error?) {
         guard p === peripheral else { return }
         rx = s.characteristics?.first(where:{$0.uuid == output})
         led = s.characteristics?.first(where:{$0.uuid == lamp}) // optional: control works without it
-        guard rx != nil, let tx = s.characteristics?.first(where:{$0.uuid == input}) else { stop("Не найдены каналы датчика"); return }
+        guard rx != nil, let tx = s.characteristics?.first(where:{$0.uuid == input}) else { stop("Sensor channels not found"); return }
         p.setNotifyValue(true,for:tx)
     }
     func peripheral(_ p:CBPeripheral,didUpdateNotificationStateFor c:CBCharacteristic,error:Error?) {
         guard p === peripheral else { return }
-        guard c.isNotifying, let rx else { stop("Нет уведомлений Bluetooth"); return }
+        guard c.isNotifying, let rx else { stop("No Bluetooth notifications"); return }
         p.writeValue(Data([0x20,0x10,0,0xD0,7,0x68,0,3]),for:rx,type:rx.properties.contains(.write) ? .withResponse : .withoutResponse)
     }
     func peripheral(_ p:CBPeripheral,didWriteValueFor c:CBCharacteristic,error:Error?) {
-        if p === peripheral && c.uuid == output && error != nil { stop("Ошибка запуска датчика") }
+        if p === peripheral && c.uuid == output && error != nil { stop("The sensor did not start") }
     }
     func peripheral(_ p:CBPeripheral,didUpdateValueFor c:CBCharacteristic,error:Error?) {
         guard p === peripheral, c.uuid == input, let data = c.value, error == nil else { return }
@@ -260,16 +260,16 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         flightApp = app; flightContext = context; flying = true
         disarm(); pulse(.mode)
         axes = .zero; degrees = 0; spin = 0
-        currentTool = "В руке"
+        currentTool = "In hand"
         status = Self.inHand
         if context == .cad && !direct {
-            detail = "Для точного вида включи в SolidCraft: Preferences, Assistant, Agents through MCP."
-            toast("Камень в руке, вид примерный","Включи в SolidCraft «Agents through MCP»","exclamationmark.triangle")
+            detail = "For an exact view, turn on Agents through MCP in SolidCraft: Preferences, Assistant."
+            toast("In hand, approximate view","Turn on “Agents through MCP” in SolidCraft","exclamationmark.triangle")
         } else {
-            toast("Камень в руке","Модель поворачивается вместе с ним","hand.raised")
+            toast("Stone in hand","The model turns with it","hand.raised")
         }
     }
-    private static let inHand = "Камень в руке · клик вернёт на стол, удержание откроет меню."
+    private static let inHand = "Stone in hand · click to put it back, hold for the menu."
     private func show(_ pose:Pose,_ t:Double) {
         if t-drawn > 0.04 { drawn = t; shown = pose }
     }
@@ -286,10 +286,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func carryOut(_ action:Action,tool:Tool,context:Context,app:pid_t) {
         guard action != .none else { return }
         let allowed = trusted || action == .dictate || action == .fit
-        let result = allowed ? outputs.action(action,pid:app) : "Нужен универсальный доступ"
-        if allowed && (result == action.rawValue || result == "Команда диктовки передана Handy") {pulse(.action)}
-        detail = result
-        toast(result,context.rawValue+" · "+tool.rawValue,tool.icon)
+        let result = allowed ? outputs.action(action,pid:app) : "Accessibility permission needed"
+        if allowed && (result == action.title || result == "Voice input toggled") {pulse(.action)}
+        detail = result == action.title ? "Last command: "+result : result
+        toast(result,context.title+" · "+tool.title,tool.icon)
     }
     private func openRing(_ tool:Tool,context:Context,app:pid_t,holding:Bool,at t:Double) {
         let items = Choice.list(prefs.map(context),lifts:lifts(context))
@@ -297,7 +297,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let ring = Ring(count:items.count,current:items.firstIndex(of:.tool(tool)) ?? 0)
         radial = OpenRing(items:items,ring:ring,context:context,app:app,touched:t,released:!holding)
         pulse(.mode)
-        status = "Меню · наклони к пункту и кликни."
+        status = "Menu · tilt toward an item and click."
         wheel.show(items,pick:ring.pick)
     }
     private func closeRing() {
@@ -320,8 +320,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             switch item {
             case .tool(let next):
                 if next != tool {pulse(.mode)}
-                selected[r.context] = next; currentTool = next.rawValue
-                toast(next.rawValue,r.context.rawValue+" · "+next.hint,next.icon)
+                selected[r.context] = next; currentTool = next.title
+                toast(next.title,r.context.title+" · "+next.hint,next.icon)
             case .action(let action): carryOut(action,tool:tool,context:r.context,app:r.app)
             }
             return item
@@ -377,10 +377,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         air = flight
         if flying != !flight.landing {
             flying = !flight.landing
-            currentTool = flying ? "В руке" : "Посадка"
-            status = flying ? Self.inHand : "Положи камень на стол и отпусти."
-            if let picked { toast(picked.title,"Положи камень на стол",picked.icon) }
-            else { toast(flying ? "Камень в руке" : "Положи камень на стол",flying ? "Модель поворачивается вместе с ним" : "Потом снова управление наклоном",flying ? "hand.raised" : "arrow.down.to.line") }
+            currentTool = flying ? "In hand" : "Landing"
+            status = flying ? Self.inHand : "Put the stone on the desk and let go."
+            if let picked { toast(picked.title,"Put the stone on the desk",picked.icon) }
+            else { toast(flying ? "Stone in hand" : "Put the stone on the desk",flying ? "The model turns with it" : "Then tilting controls again",flying ? "hand.raised" : "arrow.down.to.line") }
         }
         show(flight.pose,t)
         if t-lastUI > 0.04 || held != s.held {
@@ -395,8 +395,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             // A single spoiled reading is skipped; control stops only when they keep coming.
             guard dropout.lasts(at:t) else { return }
             announce = true; disarm()
-            if ready { ready = false; held = false; axes = .zero; spin = 0; degrees = 0; status = "Нет устойчивого сигнала. Верни "+thing+" в центр." }
-            if progress != nil { progress = nil; hint = "Поток прерван. Повтори запись." }
+            if ready { ready = false; held = false; axes = .zero; spin = 0; degrees = 0; status = "No steady signal. Level the "+thing+"." }
+            if progress != nil { progress = nil; hint = "Data was interrupted. Record again." }
             return
         }
         dropout.seen(at:t)
@@ -422,31 +422,31 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             nose = heading.turned*(wizard == nil ? profile?.clockwise ?? -1 : -1)
         }
         if wizard != nil {
-            if status != "Калибровка · команды отключены" { status = "Калибровка · команды отключены" }
+            if status != "Calibrating · commands off" { status = "Calibrating · commands off" }
             collect(reading,n,t); return
         }
         func wait(_ message:String) {
             if status != message { status = message }
             closeRing(); disarm()
-            if longPress { toast("Меню не открылось",message,"exclamationmark.triangle") } // a silent hold looks broken
+            if longPress { toast("Menu did not open",message,"exclamationmark.triangle") } // a silent hold looks broken
         }
-        guard valid else { wait(profile == nil ? "Нужна калибровка для этого корпуса." : "Датчик переустановлен. Проверь ноль или повтори калибровку."); return }
-        guard !paused else { wait("Пауза · команды отключены"); return }
+        guard valid else { wait(profile == nil ? "This enclosure needs calibration." : "The sensor has moved in its seat. Set zero or recalibrate."); return }
+        guard !paused else { wait("Paused · commands off"); return }
         let app = NSWorkspace.shared.frontmostApplication
         let id = app?.bundleIdentifier ?? ""
         guard let current = app?.processIdentifier,
               let context = prefs.context(id,own:Bundle.main.bundleIdentifier ?? "pl.servil.palm"),
               allows(id) else {
             pid = -1
-            if currentTool != "Монитор" {currentTool = "Монитор"}
+            if currentTool != "Monitor" {currentTool = "Monitor"}
             let off = !prefs.desktop && !id.isEmpty && id != Bundle.main.bundleIdentifier && Context.match(id) == .desktop
-            wait(mode == .monitor ? "Монитор · команды отключены" : off ? "В этой программе управление выключено: «Профили», «Рабочий стол»." : "Перейди в нужное приложение для управления."); return
+            wait(mode == .monitor ? "Monitor only · commands off" : off ? "Control is off in this app. Turn it on under Apps, Desktop." : "Switch to an app you want to control."); return
         }
         let m = prefs.map(context)
         let tool = selected[context] ?? m.tools[0]
         if pid != current {
-            closeRing(); announce = true; disarm(); pid = current; currentTool = tool.rawValue
-            toast(tool.rawValue,context.rawValue+" · "+tool.hint,tool.icon)
+            closeRing(); announce = true; disarm(); pid = current; currentTool = tool.title
+            toast(tool.title,context.title+" · "+tool.hint,tool.icon)
         }
         if radial != nil {
             // Turning a held stone sets it straight, so it is not a menu gesture.
@@ -461,19 +461,19 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if !arming.armed {
             let neutral = Arming.neutral(vector,turn:turn) && !reading.held && reading.click == nil
             if arming.update(neutral:neutral,at:t) {
-                let advice = "Отпусти кнопку и верни "+thing+" в центр."
-                status = "Жду ровного положения. "+advice
-                toast("Жду ровного положения",advice,"scope")
+                let advice = "Release the button and level the "+thing+"."
+                status = "Waiting for level. "+advice
+                toast("Waiting for level",advice,"scope")
             }
             if !arming.armed {return}
-            status = "Управление включено."
+            status = "Control is on."
         }
         if reading.held { return }
         if let duration = reading.click {
             defer {announce = false; disarm()}
             if setStraight {
-                detail = "Камень довёрнут, команда не отправлена."
-                toast("Камень довёрнут","Команда не отправлена","arrow.clockwise")
+                detail = "Stone straightened, no command sent."
+                toast("Stone straightened","No command sent","arrow.clockwise")
             } else {
                 switch m.press(duration,lifts:lifts(context)) {
                 case .lift: if let a = profile { lift(a,context:context,app:current) }
@@ -485,10 +485,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
         let native = context == .cad && tool != .pointer
         guard trusted || native else {
-            let warning = "Нет «Универсального доступа»: курсор и прокрутка не работают."
+            let warning = "No Accessibility permission: cursor and scrolling don't work."
             if status != warning {
                 status = warning
-                toast("Нужен «Универсальный доступ»","Без него курсор и прокрутка не работают","exclamationmark.triangle")
+                toast("Accessibility needed","Cursor and scrolling don't work without it","exclamationmark.triangle")
             }
             return
         }

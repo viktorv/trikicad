@@ -52,7 +52,7 @@ struct Wheel:View {
                 .background(i == pick ? sea : Color.white.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
                 .offset(x:CGFloat(sin(angle))*104,y:CGFloat(-cos(angle))*104)
             }
-            Text("Наклон\nи клик").font(.system(size:11)).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.65))
+            Text("Tilt,\nthen click").font(.system(size:11)).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.65))
         }.frame(width:320,height:320).foregroundStyle(.white)
     }
 }

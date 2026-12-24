@@ -95,7 +95,7 @@ struct Pose {
 
 /// The side of the model the view shows.
 enum Face: String {
-    case front = "спереди", back = "сзади", top = "сверху", bottom = "снизу", left = "слева", right = "справа"
+    case front, back, top, bottom, left, right
     static func seen(_ view: SIMD2<Double>) -> Face {
         if view.y > 45 { return .top }
         if view.y < -45 { return .bottom }

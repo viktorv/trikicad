@@ -16,13 +16,13 @@ bash build.sh
 open PALM.app
 ```
 
-Connect Triki from the Sensor menu and calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting «Agents through MCP». Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
+Press Connect, then calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting “Agents through MCP”. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
 
 ## Menu at the cursor
 
 Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft and SculptForge a hold always opens it, on the desk and in the hand, and it also has the profile's action. A hold on the desk does not wait for a level stone. Where the menu cannot open, a note says why.
 
-The cursor, scrolling and clicks need «Универсальный доступ». With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named «PALM Local» (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, SculptForge, video editors and chats, control is off until you turn it on under «Профили», «Рабочий стол».
+The cursor, scrolling and clicks need Accessibility permission. With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named “PALM Local” (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, SculptForge, video editors and chats, control is off until you turn it on under Apps, Desktop.
 
 Triki's green light is switched on by the app while the button is down.
 
@@ -30,14 +30,14 @@ Turning zooms while orbiting and while panning. After a click, control resumes a
 
 ## PALM D pebble
 
-Choose **PALM D** as the enclosure («Корпус») and calibrate with the nose of the stone toward the screen. Calibration has five steps: rest, lean right, lean away, turn clockwise and rest your palm on the stone. One calibration serves both hands.
+Choose **PALM D** as the enclosure (Enclosure) and calibrate with the nose of the stone toward the screen. Calibration has five steps: rest, lean right, lean away, turn clockwise and rest your palm on the stone. One calibration serves both hands.
 
-- Directions stay fixed to the screen while you turn the stone, also after it was lifted or flipped: the app follows the stone all the time and takes the nose direction from that whenever it rests. The turn comes from the gyroscope and can drift. Point the nose at the screen and press «Задать ноль» to reset it.
+- Directions stay fixed to the screen while you turn the stone, also after it was lifted or flipped: the app follows the stone all the time and takes the nose direction from that whenever it rests. The turn comes from the gyroscope and can drift. Point the nose at the screen and press Set Zero to reset it.
 - Hold the button and turn the stone to set it straight without zooming. The release then does nothing.
 - Everything between flat and the lean of your resting palm (up to 14°), and a fifth beyond it, is neutral, so neither resting nor lifting the hand steers. A push away from you therefore starts once the stone has passed flat.
 - A zero taken with your hand on the stone keeps the calibrated flat. So does any zero within 9° of it, or within 5° more than your palm's lean if that is larger.
 - Calibrate by leaning the stone as you will while working, about 7° on the first printed shape and 10° on the more rounded one. 3° is the least accepted.
-- Tipping the stone away lifts the palm behind it, so full speed away comes at 4° by default, whatever the calibrated tilt. «Полный ход от себя» sets it, up to the calibrated tilt. The neutral zone is the same, so nothing triggers that did not before, but beyond it the speed grows faster.
+- Tipping the stone away lifts the palm behind it, so full speed away comes at 4° by default, whatever the calibrated tilt. “Full speed tilting away” under Apps sets it, up to the calibrated tilt. The neutral zone is the same, so nothing triggers that did not before, but beyond it the speed grows faster.
 
 ### In the hand
 
@@ -45,17 +45,17 @@ In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up 
 
 - The view is worked out from how the stone lies, not added up from its movements, so bringing the stone back brings the view back.
 - In SolidCraft the view is set outright over its control channel, so the model lies as the stone does at every moment, sideways lean included, however fast you turn it: the stone resting with its nose to the screen is the front view, its sole toward you is the bottom view. Only the view's direction is set; pan and zoom stay as they are.
-- The channel is SolidCraft's setting «Agents through MCP» (Preferences, Assistant). Its token, in `~/Library/Application Support/SolidCraft/control/`, gives full access to SolidCraft, not only to the view. PALM reads it at a lift, keeps it in memory, sends it only to 127.0.0.1 and asks only for the view.
+- The channel is SolidCraft's setting “Agents through MCP” (Preferences, Assistant). Its token, in `~/Library/Application Support/SolidCraft/control/`, gives full access to SolidCraft, not only to the view. PALM reads it at a lift, keeps it in memory, sends it only to 127.0.0.1 and asks only for the view.
 - With the channel off the app says so, and the view is dragged on from where it was instead, without sideways lean.
 - SculptForge takes no roll either: there the view moves on from where it was too.
 - The view holds still while the button is down, so a click does not shake it.
-- A still hold opens the menu. Tip the stone toward an item and click. Picking a tool sends the stone back to the desk; «Вписать модель» keeps it in the hand.
+- A still hold opens the menu. Tip the stone toward an item and click. Picking a tool sends the stone back to the desk; “Fit model to window” keeps it in the hand.
 - Click again and put the stone down. Desk control returns once it has rested there.
 - Pausing or leaving the app also ends it.
 
-The «Датчик» tab draws the stone as it lies, seen from your seat, and names the side of the model it shows: «спереди» is the stone resting with its nose to the screen. If the drawing and the stone disagree, point the nose at the screen and press «Задать ноль».
+The Device tab draws the stone as it lies, seen from your seat, and names the side of the model it shows: “front” is the stone resting with its nose to the screen. If the drawing and the stone disagree, point the nose at the screen and press Set Zero.
 
-In SolidCraft the stone is one to one. Where the view is dragged, in SculptForge and without the channel, «Скорость» in the profile sets how far the model turns.
+In SolidCraft the stone is one to one. Where the view is dragged, in SculptForge and without the channel, “Speed” in the profile sets how far the model turns.
 
 This has been tested with simulated sensor data only, not yet with a printed PALM D.
 

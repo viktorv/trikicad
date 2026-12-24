@@ -3,12 +3,12 @@ import Network
 import ApplicationServices
 
 enum Mode: String, CaseIterable {
-    case automatic = "Авто"
+    case automatic = "Auto"
     case cad = "SolidCraft"
     case sculpt = "SculptForge"
-    case edit = "Монтаж"
-    case chat = "AI-чат"
-    case monitor = "Монитор"
+    case edit = "Video editing"
+    case chat = "AI chat"
+    case monitor = "Monitor"
     static func forApp(_ id: String) -> Mode {
         let key = id.lowercased()
         if key == "io.tangencylabs.solidcraft" { return .cad }
@@ -19,12 +19,12 @@ enum Mode: String, CaseIterable {
     }
     var explanation: String {
         switch self {
-        case .automatic: return "Профиль следует за активным приложением."
-        case .cad: return "Наклон — орбита · поворот — зум · клик — панорама · удержание 0,8 с — вписать"
-        case .sculpt: return "Курсор над моделью. Наклон — правая протяжка · поворот — зум."
-        case .edit: return "Выдели таймлайн. Поворот — ← / → · клик — пробел · наклон вбок — перемотка."
-        case .chat: return "Поворот или наклон — прокрутка · клик — начать или закончить диктовку Handy."
-        case .monitor: return "Проверка движений без отправки команд."
+        case .automatic: return "The profile follows the active app."
+        case .cad: return "Tilt orbits · turn zooms · click pans · hold fits"
+        case .sculpt: return "Pointer over the model. Tilt right-drags, turn zooms."
+        case .edit: return "Select the timeline. Turn steps frames, click is Space, sideways tilt shuttles."
+        case .chat: return "Turn or tilt scrolls, click starts or stops voice input."
+        case .monitor: return "Check movements without sending commands."
         }
     }
 }
@@ -33,7 +33,7 @@ final class Bridge {
     private var listener: NWListener?
     private var clients = [ObjectIdentifier:NWConnection]()
     private var ready = Set<ObjectIdentifier>()
-    private(set) var status = "Ожидаю SolidCraft"
+    private(set) var status = "Waiting for SolidCraft"
     var pan = false
     func start() {
         let parameters = NWParameters.tcp
@@ -42,7 +42,7 @@ final class Bridge {
             let server = try NWListener(using:parameters)
             listener = server
             server.stateUpdateHandler = { [weak self] state in
-                if case .failed = state { self?.status = "Порт 8765 занят. Останови старый драйвер." }
+                if case .failed = state { self?.status = "Port 8765 is busy. Stop the old driver." }
             }
             server.newConnectionHandler = { [weak self] client in
                 guard let self else { return }
@@ -62,7 +62,7 @@ final class Bridge {
         clients[id] = nil
         ready.remove(id)
         client.cancel()
-        if ready.isEmpty { status = "Ожидаю SolidCraft · 8765" }
+        if ready.isEmpty { status = "Waiting for SolidCraft · 8765" }
     }
     private func receive(_ client:NWConnection,_ pending:Data) {
         client.receive(minimumIncompleteLength:1,maximumLength:4096) { [weak self] data,_,end,error in
@@ -78,7 +78,7 @@ final class Bridge {
                     self.drop(client); return
                 }
                 self.ready.insert(id)
-                self.status = "SolidCraft подключён"
+                self.status = "SolidCraft connected"
                 self.write(["t":"hello","server":"TrikiCAD","device":"Triki"],to:client)
                 self.write(["t":"mode","mode":"pan","on":self.pan],to:client)
             }
@@ -108,14 +108,14 @@ final class Outputs {
     func reset() { pointer = Pointer(); jog = Jog(); wheel = 0; remainder = .zero; lastTurn = -10 }
     func dictate() -> String {
         let now = ProcessInfo.processInfo.systemUptime
-        guard now-lastVoice > 0.55 else { return "Подожди полсекунды" }
+        guard now-lastVoice > 0.55 else { return "Wait half a second" }
         lastVoice = now
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier:"com.pais.handy").first,
-              let url = app.executableURL else { return "Запусти Handy и выбери поле ввода" }
+              let url = app.executableURL else { return "Start Handy and pick a text field" }
         let task = Process()
         task.executableURL = url
         task.arguments = ["--toggle-transcription"]
-        do { try task.run(); return "Команда диктовки передана Handy" }
+        do { try task.run(); return "Voice input toggled" }
         catch { return "Handy · "+error.localizedDescription }
     }
     private func key(_ code:CGKeyCode, pid:pid_t, flags:CGEventFlags = []) {
@@ -179,7 +179,7 @@ final class Outputs {
         switch action {
         case .none:break
         case .click:
-            guard let pt = CGEvent(source:nil)?.location else {return "Нет позиции курсора"}
+            guard let pt = CGEvent(source:nil)?.location else {return "No cursor position"}
             for type in [CGEventType.leftMouseDown,.leftMouseUp] {
                 let e = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:pt,mouseButton:.left)
                 e?.flags = []; e?.setIntegerValueField(.mouseEventClickState,value:1)
@@ -192,7 +192,7 @@ final class Outputs {
         case .next:key(124,pid:pid)
         case .back:key(123,pid:pid)
         }
-        return action.rawValue
+        return action.title
     }
     func move(_ tool:Tool,context:Context,pid:pid_t,axes:SIMD2<Double>,turn:Double,dt:Double,gain:Double,time:Double) {
         let delta = SIMD2(axes.x,-axes.y)*(460*dt*gain)

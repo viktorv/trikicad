@@ -1,9 +1,11 @@
 import Foundation
 import simd
 
+// Raw values are the names saved preferences hold. `title` is what the app shows.
 enum Grip:String,CaseIterable {
     case left = "Левая", right = "Правая"
-    var side:String { self == .left ? "справа" : "слева" }
+    var side:String { self == .left ? "on the right" : "on the left" }
+    var title:String { self == .left ? "Left" : "Right" }
 }
 enum Tool:String,CaseIterable,Codable {
     case pointer = "Курсор", scroll = "Прокрутка", orbit = "Орбита", pan = "Панорама", zoom = "Зум", timeline = "Таймлайн", frame = "По кадрам", sculpt = "Камера"
@@ -19,25 +21,56 @@ enum Tool:String,CaseIterable,Codable {
         case .sculpt:return "cube"
         }
     }
+    var title:String {
+        switch self {
+        case .pointer:return "Cursor"
+        case .scroll:return "Scroll"
+        case .orbit:return "Orbit"
+        case .pan:return "Pan"
+        case .zoom:return "Zoom"
+        case .timeline:return "Timeline"
+        case .frame:return "Frame by frame"
+        case .sculpt:return "Camera"
+        }
+    }
     var zoomsOnTurn:Bool { self == .orbit || self == .pan }
     var hint:String {
         switch self {
-        case .pointer:return "Наклон задаёт скорость курсора"
-        case .scroll:return "Наклон вперёд и назад или поворот"
-        case .orbit:return "Наклон вращает модель, поворот меняет масштаб"
-        case .pan:return "Наклон перемещает камеру, поворот меняет масштаб"
-        case .zoom:return "Наклон вперёд приближает модель"
-        case .timeline:return "Наклон вбок или поворот листает кадры"
-        case .frame:return "Только поворот, наклон отключён"
-        case .sculpt:return "Наведи курсор на модель, наклоняй и поворачивай"
+        case .pointer:return "Tilt sets the cursor speed"
+        case .scroll:return "Tilt forward and back, or turn"
+        case .orbit:return "Tilt orbits the model, turn zooms"
+        case .pan:return "Tilt pans the view, turn zooms"
+        case .zoom:return "Tilt forward to zoom in"
+        case .timeline:return "Tilt sideways or turn to step through frames"
+        case .frame:return "Turn only, tilt is off"
+        case .sculpt:return "Point at the model, then tilt and turn"
         }
     }
 }
 enum Action:String,CaseIterable,Codable {
     case none = "Без действия", click = "Левый клик", fit = "Вписать модель", dictate = "Диктовка Handy", play = "Пуск / пауза", cut = "Разрезать · ⌘K", back = "Кадр назад", next = "Кадр вперёд"
+    var title:String {
+        switch self {
+        case .none:return "Nothing"
+        case .click:return "Left mouse click"
+        case .fit:return "Fit model to window"
+        case .dictate:return "Voice input"
+        case .play:return "Play / pause"
+        case .cut:return "Cut · ⌘K"
+        case .back:return "Previous frame"
+        case .next:return "Next frame"
+        }
+    }
 }
 enum Context:String,CaseIterable,Codable {
     case desktop = "Рабочий стол", cad = "SolidCraft", sculpt = "SculptForge", premiere = "Premiere Pro", capcut = "CapCut", video = "Resolve / Final Cut", chat = "Чаты"
+    var title:String {
+        switch self {
+        case .desktop:return "Desktop"
+        case .chat:return "Chat apps"
+        default:return rawValue
+        }
+    }
     /// Apps with a model to turn, where a PALM D stone can be lifted.
     var spatial:Bool { self == .cad || self == .sculpt }
     static func match(_ bundle:String)->Context {
@@ -84,7 +117,7 @@ struct Mapping:Codable {
         return tools[(i+1)%tools.count]
     }
     func cycle(_ duration:Double)->Bool { (duration < 0.6) == tapCycles }
-    var summary:String { tapCycles ? "Клик → режим     0,6 с → "+action.rawValue : "Клик → "+action.rawValue+"     0,6 с → режим" }
+    var summary:String { tapCycles ? "Click → mode     0.6 s → "+action.title : "Click → "+action.title+"     0.6 s → mode" }
 }
 /// What a press of the button does.
 enum Press { case lift, menu, act }
@@ -127,7 +160,7 @@ struct Pointer {
     }
 }
 enum Feedback:String,Codable,CaseIterable {
-    case mode = "Смена режима", action = "Действие"
+    case mode = "Mode change", action = "Action"
     var pulses:[Int] {self == .mode ? [18] : [12,45,12]}
 }
 /// One item of the menu around the cursor.
@@ -139,8 +172,8 @@ enum Choice:Equatable {
     }
     var title:String {
         switch self {
-        case .tool(let t):return t.rawValue
-        case .action(let a):return a.rawValue
+        case .tool(let t):return t.title
+        case .action(let a):return a.title
         }
     }
     var icon:String {

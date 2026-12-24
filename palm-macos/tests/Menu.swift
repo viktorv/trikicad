@@ -42,5 +42,21 @@ func menuTests() throws {
     precondition(!String(data:old,encoding:.utf8)!.contains("sound"))
     let loaded = try JSONDecoder().decode(Preferences.self,from:old)
     precondition(loaded.sound == nil && loaded.push == nil && loaded.pushFull == 4)
+    // The app speaks English, and what it saved when it spoke Russian still loads.
+    func english(_ text: String) -> Bool { !text.unicodeScalars.contains { (0x400...0x4FF).contains($0.value) } }
+    var words = Tool.allCases.map(\.title)+Tool.allCases.map(\.hint)+Action.allCases.map(\.title)+Context.allCases.map(\.title)
+    words += Grip.allCases.flatMap { [$0.title,$0.side] } + Context.allCases.map { $0.defaults.summary }
+    words += [Feedback.mode.rawValue,Feedback.action.rawValue] + Mode.allCases.map(\.rawValue) + Mode.allCases.map(\.explanation)
+    for stone in [false,true] {
+        var wizard = Wizard(stone:stone)
+        words += wizard.steps
+        for step in 0..<wizard.steps.count { wizard.step = step; words.append(wizard.hint) }
+    }
+    words += [Face.front,.back,.top,.bottom,.left,.right].map(\.rawValue)
+    for text in words { precondition(english(text),"not English: \(text)") }
+    let saved = #"{"maps":["SolidCraft",{"tools":["Орбита","Зум"],"action":"Левый клик","tapCycles":true,"speed":1.5}],"desktop":false,"hud":true,"haptics":false,"dwell":1.3,"dead":1.5}"#
+    let kept = try JSONDecoder().decode(Preferences.self,from:Data(saved.utf8))
+    precondition(kept.map(.cad).tools == [.orbit,.zoom] && kept.map(.cad).action == .click && kept.map(.cad).speed == 1.5,"saved profile lost: \(kept.map(.cad))")
+    precondition(Grip.left.rawValue == "Левая","the name the calibration is saved under changed")
     print("PASS menu: items, tilt to pick, hold to open, saved preferences")
 }
