@@ -16,7 +16,7 @@ bash build.sh
 open PALM.app
 ```
 
-Connect Triki from the Sensor menu and calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
+Connect Triki from the Sensor menu and calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting «Agents through MCP». Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
 
 ## Menu at the cursor
 
@@ -43,11 +43,10 @@ Choose **PALM D** as the enclosure («Корпус») and calibrate with the nos
 In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up and the model turns with it, one to one.
 
 - The view is worked out from how the stone lies, not added up from its movements, so bringing the stone back brings the view back.
-- SolidCraft is first asked for its front view, which takes about a second. From then on the model lies as the stone does: the stone resting with its nose to the screen is the front view, its sole toward you is the bottom view.
-- Turning and tipping follow as you move. A sideways lean, and the upright of a view after a flip, follow when the stone slows down: SolidCraft orbits by the screen, so rolling and orbiting at once would leave the view askew for good.
-- SolidCraft takes at most 250 points a second on each axis, about 115°, and drops the rest. After a fast flip the model catches up.
-- SolidCraft ignores orbit while a sketch is being edited face on.
-- SculptForge takes no roll and is not sent to a known view: there the view moves on from where it was, and sideways lean does nothing.
+- In SolidCraft the view is set outright over its control channel, so the model lies as the stone does at every moment, sideways lean included, however fast you turn it: the stone resting with its nose to the screen is the front view, its sole toward you is the bottom view. Only the view's direction is set; pan and zoom stay as they are.
+- The channel is SolidCraft's setting «Agents through MCP» (Preferences, Assistant). Its token, in `~/Library/Application Support/SolidCraft/control/`, gives full access to SolidCraft, not only to the view. PALM reads it at a lift, keeps it in memory, sends it only to 127.0.0.1 and asks only for the view.
+- With the channel off the app says so, and the view is dragged on from where it was instead, without sideways lean.
+- SculptForge takes no roll either: there the view moves on from where it was too.
 - The view holds still while the button is down, so a click does not shake it.
 - A still hold opens the menu. Tip the stone toward an item and click. Picking a tool sends the stone back to the desk; «Вписать модель» keeps it in the hand.
 - Click again and put the stone down. Desk control returns once it has rested there.
@@ -55,7 +54,7 @@ In SolidCraft and SculptForge a click lifts the stone into the hand: pick it up 
 
 The «Датчик» tab draws the stone as it lies, seen from your seat, and names the side of the model it shows: «спереди» is the stone resting with its nose to the screen. If the drawing and the stone disagree, point the nose at the screen and press «Задать ноль».
 
-In SolidCraft the stone is one to one: 0.008 rad for each point, as in SolidCraft 0.70's source, with its own 3D-mouse speed at 1.0. In SculptForge «Скорость» in the profile sets how far the model turns.
+In SolidCraft the stone is one to one. Where the view is dragged, in SculptForge and without the channel, «Скорость» in the profile sets how far the model turns.
 
 This has been tested with simulated sensor data only, not yet with a printed PALM D.
 

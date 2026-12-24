@@ -99,6 +99,7 @@ final class Bridge {
 
 final class Outputs {
     let bridge = Bridge()
+    let control = SolidControl()
     var jog = Jog()
     var wheel = 0.0
     var remainder = SIMD2<Double>.zero
@@ -166,15 +167,13 @@ final class Outputs {
             bridge.send(["t":"mode","mode":"pan","on":pan])
         }
     }
-    /// The view a stone in the hand starts from.
-    func front() { bridge.send(["t":"view","name":"front"]) }
-    /// Turns the view by so many points, as the stone in the hand turns: orbit right and down, roll clockwise.
-    func orbit(_ points:SIMD3<Double>,context:Context) {
-        let drag = SIMD2(points.x,points.y)
-        if context == .sculpt { self.drag(drag); return }
+    /// Sets SolidCraft's view outright: radians of yaw, pitch and roll.
+    func look(_ view:V) { control.look(yaw:view.x,pitch:view.y,roll:view.z) }
+    /// Drags the view by so many points, right and down, as the stone in the hand turns.
+    func orbit(_ points:SIMD2<Double>,context:Context) {
+        if context == .sculpt { drag(points); return }
         setPan(false)
-        if drag != .zero { bridge.send(["t":"axis","x":points.x,"y":points.y]) }
-        if points.z != 0 { bridge.send(["t":"roll","d":points.z]) }
+        bridge.send(["t":"axis","x":points.x,"y":points.y])
     }
     func action(_ action:Action,pid:pid_t)->String {
         switch action {

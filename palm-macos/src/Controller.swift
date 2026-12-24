@@ -254,16 +254,20 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         p.writeValue(Data([on ? 1 : 0]),for:led,type:led.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
     }
     private func lift(_ a:Alignment,context:Context,app:pid_t) {
-        // SolidCraft can be asked for its front view, so the model there can lie exactly as the stone does.
-        let absolute = context == .cad
-        if absolute { outputs.front() }
-        air = Air(a,pose:tracked ?? Pose(a,heading:heading),bias:motion.bias,absolute:absolute)
+        // SolidCraft's view can be set outright, so the model there lies exactly as the stone does.
+        let direct = context == .cad && outputs.control.answers()
+        air = Air(a,pose:tracked ?? Pose(a,heading:heading),bias:motion.bias,direct:direct)
         flightApp = app; flightContext = context; flying = true
         disarm(); pulse(.mode)
         axes = .zero; degrees = 0; spin = 0
         currentTool = "В руке"
         status = Self.inHand
-        toast("Камень в руке","Модель поворачивается вместе с ним","hand.raised")
+        if context == .cad && !direct {
+            detail = "Для точного вида включи в SolidCraft: Preferences, Assistant, Agents through MCP."
+            toast("Камень в руке, вид примерный","Включи в SolidCraft «Agents through MCP»","exclamationmark.triangle")
+        } else {
+            toast("Камень в руке","Модель поворачивается вместе с ним","hand.raised")
+        }
     }
     private static let inHand = "Камень в руке · клик вернёт на стол, удержание откроет меню."
     private func show(_ pose:Pose,_ t:Double) {
@@ -351,6 +355,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         switch event {
         case .none, .click: break
         case .turn(let points): if stays { outputs.orbit(points,context:context) }
+        case .look(let view): if stays { outputs.look(view) }
         case .hold:
             // A hold means the menu, in the hand as on the desk.
             if radial != nil { closeRing() }
