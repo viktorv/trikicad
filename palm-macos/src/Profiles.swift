@@ -104,6 +104,8 @@ struct Preferences:Codable {
     var dwell = 1.3
     var dead = 1.5
     var sound:Bool?
+    var push:Double?
+    var pushFull:Double { push ?? 4 }
     func map(_ c:Context)->Mapping {
         if let m = maps[c], m.valid(c) {return m}
         return c.defaults

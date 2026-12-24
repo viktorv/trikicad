@@ -204,5 +204,37 @@ func stoneTests() throws {
         }
         precondition(abs(period*rate-1) < 0.01, "period \(period) for \(rate) Hz")
     }
+    // Tipping a stone away lifts the palm behind it, so full speed can come at a smaller tilt
+    // there than the calibrated one. Nothing else changes.
+    do {
+        var rig = Rig()
+        let a = try rig.calibrate(palm:V(0,-0.2,0),push:10)
+        func steer(_ tilt: V,_ full: Double?) -> SIMD2<Double> {
+            rig.run()
+            let r = rig.run(tilt).last!
+            return a.axes(rig.heading.straighten(r.tilt,around:rig.motion.normal!,sense:a.clockwise),dead:1.5,push:full)
+        }
+        precondition(near(steer(V(0,4,0),4),0,1),"full speed away at 4 degrees reads \(steer(V(0,4,0),4))")
+        precondition(steer(V(0,4,0),nil).y < 0.2)
+        precondition(steer(V(0,1.3,0),4) == .zero,"the neutral zone moved")
+        precondition(steer(V(0,2.5,0),4).y > steer(V(0,2.5,0),nil).y && steer(V(0,2.5,0),4).y < 0.6)
+        for tilt in [V(10,0,0),V(-10,0,0),V(0,-6,0),V(7,-4,0)] {
+            precondition(simd_length(steer(tilt,4)-steer(tilt,nil)) < 1e-6,"\(tilt) changed to \(steer(tilt,4))")
+        }
+        for tilt in [V(8,1,0),V(5,3,0),V(-6,2,0)] { // the direction stays, only the speed comes sooner
+            let short = steer(tilt,4), long = steer(tilt,nil)
+            precondition(abs(atan2(short.y,short.x)-atan2(long.y,long.x)) < 0.01 && simd_length(short) >= simd_length(long),"\(tilt): \(long) became \(short)")
+        }
+        precondition(simd_length(steer(V(0,6,0),12)-steer(V(0,6,0),nil)) < 1e-6,"a longer travel than calibrated")
+        // A hand trembling by a degree on a stone that lies flat steers nothing.
+        rig.run()
+        for i in 0..<400 {
+            let shake = 1.2*sin(2 * .pi*9*Double(i)/104)
+            for r in rig.run(V(shake*0.5,shake,0),count:1) {
+                let level = rig.heading.straighten(r.tilt,around:rig.motion.normal!,sense:a.clockwise)
+                precondition(a.axes(level,dead:1.5,push:4) == .zero,"tremor steers at \(i)")
+            }
+        }
+    }
     print("PASS stone: heading, palm lean, flat zero, clutch, arming, sample clock")
 }

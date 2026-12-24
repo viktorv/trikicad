@@ -413,7 +413,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if let a = profile, valid {
             let level = heading.straighten(reading.tilt,around:n,sense:a.clockwise)
             let tilt = simd_quatd(from:n,to:a.normal).act(level)
-            vector = a.axes(tilt,dead:max(a.rest,prefs.dead))
+            vector = a.axes(tilt,dead:max(a.rest,prefs.dead),push:stone ? prefs.pushFull : nil)
             turn *= a.clockwise*max(0,min(1,(abs(turn)-a.noise)/a.noise))
         }
         if t-lastUI > 0.04 || held != reading.held {

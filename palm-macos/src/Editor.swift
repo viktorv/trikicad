@@ -25,6 +25,11 @@ struct Editor:View {
                 HStack {Slider(value:$c.prefs.dwell,in:0.6...3,step:0.1);Text(String(format:"%.1f с",c.prefs.dwell))}
                 Text("Мёртвая зона · "+String(format:"%.1f°",c.prefs.dead)).font(.callout)
                 Slider(value:$c.prefs.dead,in:0.5...4,step:0.25)
+                if c.stone {
+                    Text("Полный ход от себя · "+String(format:"%.1f°",c.prefs.pushFull)).font(.callout)
+                    Slider(value:Binding(get:{c.prefs.pushFull},set:{c.prefs.push = $0}),in:3...12,step:0.5)
+                    Text("Не больше наклона из калибровки.").font(.caption).foregroundStyle(.secondary)
+                }
                 Divider()
                 Toggle("Щелчок трекпада",isOn:$c.prefs.haptics)
                 HStack {

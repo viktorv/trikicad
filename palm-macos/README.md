@@ -37,6 +37,7 @@ Choose **PALM D** as the enclosure («Корпус») and calibrate with the nos
 - Everything between flat and the lean of your resting palm (up to 14°), and a fifth beyond it, is neutral, so neither resting nor lifting the hand steers. A push away from you therefore starts once the stone has passed flat.
 - A zero taken with your hand on the stone keeps the calibrated flat. So does any zero within 9° of it, or within 5° more than your palm's lean if that is larger.
 - Calibrate by leaning the stone as you will while working, about 7° on the first printed shape and 10° on the more rounded one. 3° is the least accepted.
+- Tipping the stone away lifts the palm behind it, so full speed away comes at 4° by default, whatever the calibrated tilt. «Полный ход от себя» sets it, up to the calibrated tilt. The neutral zone is the same, so nothing triggers that did not before, but beyond it the speed grows faster.
 
 ### In the hand
 

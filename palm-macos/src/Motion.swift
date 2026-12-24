@@ -50,7 +50,7 @@ struct Alignment: Codable {
             && abs(simd_dot(right,forward)) < 0.74*a*b && abs(clockwise) == 1
             && (0.8...4).contains(rest) && (1...15).contains(noise) && magnitude(lean ?? .zero) <= 15
     }
-    func axes(_ tilt: V, dead: Double) -> SIMD2<Double> {
+    func axes(_ tilt: V, dead: Double, push full: Double? = nil) -> SIMD2<Double> {
         // Everything between flat and the lean of a resting palm is neutral, and a fifth beyond,
         // because a hand does not press the same every time.
         let palm = (lean ?? .zero)*1.2
@@ -66,7 +66,10 @@ struct Alignment: Codable {
         guard radius > 0, length > dead else { return .zero }
         // Toward the palm the travel starts later, so full speed still comes at the calibrated
         // tilt, as long as that leaves at least half of the usual travel.
-        let travel = length/radius-dead
+        // Away from the user, full speed can come sooner than at the calibrated tilt: tipping a
+        // stone that way lifts the palm behind it. The direction and the neutral zone stay.
+        let sooner = full.map { max(1,magnitude(forward)/$0) } ?? 1
+        let travel = length/simd_length(SIMD2(vector.x,vector.y > 0 ? vector.y*sooner : vector.y))-dead
         let carried = max(0,simd_dot(palm,push)/length)
         let gain = pow(min(1,(length-dead)/max(0.5,travel-min(carried,travel/2))),1.65)
         return vector / radius * gain

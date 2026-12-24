@@ -41,6 +41,6 @@ func menuTests() throws {
     let old = try JSONEncoder().encode(Preferences())
     precondition(!String(data:old,encoding:.utf8)!.contains("sound"))
     let loaded = try JSONDecoder().decode(Preferences.self,from:old)
-    precondition(loaded.sound == nil)
+    precondition(loaded.sound == nil && loaded.push == nil && loaded.pushFull == 4)
     print("PASS menu: items, tilt to pick, hold to open, saved preferences")
 }
