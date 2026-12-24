@@ -98,7 +98,8 @@ enum Context:String,CaseIterable,Codable {
     var actions:[Action] {
         switch self {
         case .cad,.blender:return [.fit,.click,.none]
-        case .sculpt,.desktop:return [.click,.none]
+        case .sculpt:return [.click,.none]
+        case .desktop:return [.click,.dictate,.none]
         case .chat:return [.dictate,.click,.none]
         default:return [.play,.back,.next]+(self == .premiere ? [.cut] : [])+[.click,.none]
         }
@@ -132,6 +133,67 @@ extension Mapping {
         return cycle(duration) ? .menu : .act
     }
 }
+/// What a click of "Voice input" starts.
+enum VoiceInput:String,Codable,CaseIterable {
+    case handy, claude, codex, claudeCode
+    var title:String {
+        switch self {
+        case .handy:return "Handy"
+        case .claude:return "Claude app"
+        case .codex:return "Codex app"
+        case .claudeCode:return "Claude Code"
+        }
+    }
+    /// What has to be set up on the other side.
+    var note:String {
+        switch self {
+        case .handy:return "Handy has to be running."
+        case .claude:return "In Claude turn on Settings, Desktop app, Quick write, Dictate anywhere. PALM holds Right ⌘ from one click to the next."
+        case .codex:return "PALM holds Control-M, Codex's dictation key, from one click to the next. Check the key in Codex, Settings, Keyboard Shortcuts."
+        case .claudeCode:return "In Claude Code type /voice tap once. PALM taps Space to start and to send. Terminals then count as chat apps."
+        }
+    }
+    static let terminals:Set<String> = ["com.apple.terminal","com.googlecode.iterm2","com.mitchellh.ghostty","dev.warp.warp-stable","net.kovidgoyal.kitty","com.github.wez.wezterm"]
+}
+struct KeyStroke:Equatable {
+    static let control:UInt64 = 0x40000, command:UInt64 = 0x100000
+    let code:UInt16, down:Bool, flags:UInt64
+    init(_ code:UInt16,down:Bool,_ flags:UInt64 = 0) { self.code = code; self.down = down; self.flags = flags }
+}
+/// The keys that start and stop voice input with one button.
+struct Voice {
+    private var held:(input:VoiceInput,since:Double)?
+    /// A key is being held down for an app that listens while it is.
+    var listening:Bool { held != nil }
+    private static func keys(_ input:VoiceInput) -> [KeyStroke] {
+        switch input {
+        case .handy:return [] // told by its own command line
+        case .claude:return [KeyStroke(54,down:true,KeyStroke.command)] // Right Command
+        case .codex:return [KeyStroke(59,down:true,KeyStroke.control),KeyStroke(46,down:true,KeyStroke.control)] // Control-M
+        case .claudeCode:return [KeyStroke(49,down:true),KeyStroke(49,down:false)] // a tap of Space
+        }
+    }
+    /// One press of the button.
+    mutating func toggle(_ input:VoiceInput,at time:Double) -> [KeyStroke] {
+        let was = held?.input
+        let ups = release()
+        if was == input { return ups }
+        if input == .claude || input == .codex { held = (input,time) }
+        return ups+Self.keys(input)
+    }
+    /// Lets go of what is held, the last key first.
+    mutating func release() -> [KeyStroke] {
+        guard let input = held?.input else { return [] }
+        held = nil
+        let keys = Self.keys(input).reversed()
+        return keys.enumerated().map { i,key in KeyStroke(key.code,down:false,i == keys.count-1 ? 0 : key.flags) }
+    }
+    /// A key is not left down for more than two minutes.
+    mutating func expired(at time:Double) -> [KeyStroke] {
+        guard let since = held?.since, time-since > 120 else { return [] }
+        return release()
+    }
+}
 struct Preferences:Codable {
     var maps = [Context:Mapping]()
     var desktop = false
@@ -142,12 +204,15 @@ struct Preferences:Codable {
     var sound:Bool?
     var push:Double?
     var pushFull:Double { push ?? 4 }
+    var voice:VoiceInput?
+    var voiceInput:VoiceInput { voice ?? .handy }
     func map(_ c:Context)->Mapping {
         if let m = maps[c], m.valid(c) {return m}
         return c.defaults
     }
     func context(_ bundle:String,own:String)->Context? {
         guard !bundle.isEmpty, bundle != own, bundle != "com.apple.loginwindow" else {return nil}
+        if voiceInput == .claudeCode && VoiceInput.terminals.contains(bundle.lowercased()) { return .chat }
         let c = Context.match(bundle)
         return c == .desktop && !desktop ? nil : c
     }

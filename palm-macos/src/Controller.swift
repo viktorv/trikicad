@@ -106,6 +106,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if (0.25...2.0).contains(saved) { gain = saved }
         status = "Connect Triki and leave the "+thing+" still for a second."
         outputs.bridge.start()
+        NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:nil,queue:.main) { [weak self] _ in self?.outputs.stopVoice() }
         wheel.over = { [weak self] item in self?.hover(item) }
         wheel.chosen = { [weak self] item in self?.point(item) }
         timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { [weak self] _ in self?.tick() }
@@ -121,6 +122,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         // Landing, a reset or a break in the stream ends a flight; the turn followed so far counts.
         if let flight = air { heading = flight.heading }
         air = nil; flying = false; tracked = nil
+        outputs.stopVoice()
         radial = nil; wheel.hide()
         announce = true; dropout = Dropout()
         pid = -1; disarm()
@@ -181,6 +183,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let check = AXIsProcessTrusted()
         if trusted != check { trusted = check; disarm() }
         if bridgeStatus != outputs.bridge.status { bridgeStatus = outputs.bridge.status }
+        outputs.expireVoice()
         guard active else { return }
         if last == 0 && now-started > 18 { stop("No data. Check the battery and close other drivers."); return }
         if last > 0 && now-last > 5 { stop("Connection lost. Connect Triki again."); return }
@@ -300,9 +303,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     private func carryOut(_ action:Action,tool:Tool,context:Context,app:pid_t) {
         guard action != .none else { return }
-        let allowed = trusted || action == .dictate || action == .fit
-        let result = allowed ? outputs.action(action,context:context,pid:app) : "Accessibility permission needed"
-        if allowed && (result == action.title || result == "Voice input toggled") {pulse(.action)}
+        // Handy is told by command line; the other voice inputs need their keys pressed.
+        let allowed = trusted || action == .fit || (action == .dictate && prefs.voiceInput == .handy)
+        let result = allowed ? outputs.action(action,context:context,pid:app,voice:prefs.voiceInput) : "Accessibility permission needed"
+        if allowed && (result == action.title || result.hasPrefix("Voice input")) {pulse(.action)}
         detail = result == action.title ? "Last command: "+result : result
         toast(result,context.title+" · "+tool.title,tool.icon)
     }
@@ -458,7 +462,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
         func wait(_ message:String) {
             if status != message { status = message }
-            closeRing(); disarm()
+            outputs.stopVoice(); closeRing(); disarm()
             if longPress { toast("Menu did not open",message,"exclamationmark.triangle") } // a silent hold looks broken
         }
         guard valid else { wait(profile == nil ? "This enclosure needs calibration." : "The sensor has moved in its seat. Set zero or recalibrate."); return }
@@ -476,7 +480,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let m = prefs.map(context)
         let tool = selected[context] ?? m.tools[0]
         if pid != current {
-            closeRing(); announce = true; disarm(); pid = current; currentTool = tool.title
+            outputs.stopVoice(); closeRing(); announce = true; disarm(); pid = current; currentTool = tool.title
             toast(tool.title,context.title+" · "+tool.hint,tool.icon)
         }
         if radial != nil {

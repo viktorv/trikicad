@@ -186,7 +186,9 @@ struct Main: View {
                 Label(c.bridgeStatus,systemImage:"cube")
                 Spacer()
                 Button("Blender add-on") { c.showAddOn() }.help("For Blender: drag the file onto its window")
-                Button("Handy") { NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications/Handy.app")) }
+                if c.prefs.voiceInput == .handy {
+                    Button("Handy") { NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications/Handy.app")) }
+                }
                 Button(c.trusted ? "Accessibility ✓":"Accessibility…") { askAccess() }
                 Button { open("x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") } label: { Image(systemName:"antenna.radiowaves.left.and.right") }.help("Bluetooth settings")
             }.font(.callout).foregroundStyle(.secondary)

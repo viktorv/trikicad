@@ -118,12 +118,29 @@ final class Outputs {
     var wheel = 0.0
     var remainder = SIMD2<Double>.zero
     var lastVoice = -10.0
+    var voice = Voice()
     var lastTurn = -10.0
     func reset() { pointer = Pointer(); jog = Jog(); wheel = 0; remainder = .zero; lastTurn = -10 }
-    func dictate() -> String {
+    /// Starts or stops the chosen voice input.
+    func dictate(_ input:VoiceInput) -> String {
         let now = ProcessInfo.processInfo.systemUptime
         guard now-lastVoice > 0.55 else { return "Wait half a second" }
         lastVoice = now
+        press(voice.toggle(input,at:now))
+        if input == .handy { return handy() }
+        return input == .claudeCode ? "Voice input toggled" : voice.listening ? "Voice input on" : "Voice input off"
+    }
+    /// Lets go of a key still held for voice input.
+    func stopVoice() { press(voice.release()) }
+    func expireVoice() { press(voice.expired(at:ProcessInfo.processInfo.systemUptime)) }
+    private func press(_ keys:[KeyStroke]) {
+        for key in keys {
+            let event = CGEvent(keyboardEventSource:nil,virtualKey:key.code,keyDown:key.down)
+            event?.flags = CGEventFlags(rawValue:key.flags)
+            event?.post(tap:.cghidEventTap)
+        }
+    }
+    private func handy() -> String {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier:"com.pais.handy").first,
               let url = app.executableURL else { return "Start Handy and pick a text field" }
         let task = Process()
@@ -147,6 +164,7 @@ final class Outputs {
         // Scrolling and dragging go through the window server, as a mouse's do:
         // posted to a process they are often lost.
         let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:amount,wheel2:0,wheel3:0)
+        event?.flags = [] // not a zoom while voice input holds a key down
         if let point = CGEvent(source:nil)?.location { event?.location = point }
         event?.post(tap:.cgSessionEventTap)
     }
@@ -194,7 +212,7 @@ final class Outputs {
         setPan(false)
         bridge.send(["t":"axis","x":points.x,"y":points.y],to:app(context))
     }
-    func action(_ action:Action,context:Context,pid:pid_t)->String {
+    func action(_ action:Action,context:Context,pid:pid_t,voice input:VoiceInput)->String {
         switch action {
         case .none:break
         case .click:
@@ -205,7 +223,7 @@ final class Outputs {
                 e?.post(tap:.cghidEventTap)
             }
         case .fit:bridge.send(["t":"view","name":"fit"],to:app(context))
-        case .dictate:return dictate()
+        case .dictate:return dictate(input)
         case .play:key(49,pid:pid)
         case .cut:key(40,pid:pid,flags:.maskCommand)
         case .next:key(124,pid:pid)

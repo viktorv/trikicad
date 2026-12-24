@@ -77,6 +77,12 @@ struct Editor:View {
                 Picker(c.stone && choice.spatial ? "Action" : m.tapCycles ? "Hold does" : "Click does",selection:Binding(get:{m.action},set:{v in update{$0.action = v}})) {
                     ForEach(choice.actions,id:\.self){ a in Text(a.title).tag(a) }
                 }
+                if choice.actions.contains(.dictate) {
+                    Picker("Voice input",selection:Binding(get:{c.prefs.voiceInput},set:{c.prefs.voice = $0})) {
+                        ForEach(VoiceInput.allCases,id:\.self) { v in Text(v.title).tag(v) }
+                    }
+                    Text(c.prefs.voiceInput.note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
                 HStack {
                     Text("Speed"); Slider(value:Binding(get:{m.speed},set:{v in update{$0.speed = v}}),in:0.25...2,step:0.05)
                     Text(String(format:"%.2f ×",m.speed)).monospacedDigit()

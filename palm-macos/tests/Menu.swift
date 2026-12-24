@@ -49,6 +49,24 @@ func menuTests() throws {
     precondition(!String(data:old,encoding:.utf8)!.contains("sound"))
     let loaded = try JSONDecoder().decode(Preferences.self,from:old)
     precondition(loaded.sound == nil && loaded.push == nil && loaded.pushFull == 4)
+    // One button starts and stops any voice input. Apps that listen while a key is held get it
+    // held from one press to the next, and never left down.
+    var voice = Voice()
+    precondition(voice.toggle(.handy,at:0).isEmpty && !voice.listening,"Handy is told by its own command")
+    precondition(voice.toggle(.claude,at:0) == [KeyStroke(54,down:true,KeyStroke.command)] && voice.listening)
+    precondition(voice.toggle(.claude,at:1) == [KeyStroke(54,down:false)] && !voice.listening)
+    precondition(voice.toggle(.codex,at:2) == [KeyStroke(59,down:true,KeyStroke.control),KeyStroke(46,down:true,KeyStroke.control)])
+    precondition(voice.release() == [KeyStroke(46,down:false,KeyStroke.control),KeyStroke(59,down:false)] && voice.release().isEmpty)
+    precondition(voice.toggle(.claudeCode,at:3) == [KeyStroke(49,down:true),KeyStroke(49,down:false)] && !voice.listening)
+    _ = voice.toggle(.claude,at:10)
+    precondition(voice.toggle(.codex,at:11).first == KeyStroke(54,down:false),"another input took over with a key still down")
+    precondition(voice.expired(at:100).isEmpty && voice.expired(at:132).count == 2 && !voice.listening,"a key forgotten down")
+    var chosen = Preferences()
+    precondition(chosen.voiceInput == .handy && chosen.context("com.apple.Terminal",own:"x") == nil)
+    chosen.voice = .claudeCode // Claude Code lives in a terminal
+    precondition(chosen.context("com.apple.Terminal",own:"x") == .chat && chosen.context("com.mitchellh.ghostty",own:"x") == .chat)
+    precondition(Context.desktop.actions.contains(.dictate) && Context.desktop.defaults.action == .click)
+
     // The app speaks English, and what it saved when it spoke Russian still loads.
     func english(_ text: String) -> Bool { !text.unicodeScalars.contains { (0x400...0x4FF).contains($0.value) } }
     var words = Tool.allCases.map(\.title)+Tool.allCases.map(\.hint)+Action.allCases.map(\.title)+Context.allCases.map(\.title)
@@ -59,6 +77,7 @@ func menuTests() throws {
         words += wizard.steps
         for step in 0..<wizard.steps.count { wizard.step = step; words.append(wizard.hint) }
     }
+    words += VoiceInput.allCases.flatMap { [$0.title,$0.note] }
     words += [Face.front,.back,.top,.bottom,.left,.right].map(\.rawValue)
     for text in words { precondition(english(text),"not English: \(text)") }
     let saved = #"{"maps":["SolidCraft",{"tools":["Орбита","Зум"],"action":"Левый клик","tapCycles":true,"speed":1.5}],"desktop":false,"hud":true,"haptics":false,"dwell":1.3,"dead":1.5}"#

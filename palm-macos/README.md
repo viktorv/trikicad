@@ -22,6 +22,17 @@ Press Connect, then calibrate at rest, right tilt, forward tilt and clockwise tw
 
 PALM moves Blender's view through a small add-on; nothing in the scene is changed. Click “Blender add-on” at the bottom of the PALM window, drag `palm_blender.py` onto Blender's window, tick “Enable on Install” and press OK. The status line then says “Blender connected”. In Blender, tilt orbits, pans and zooms the largest 3D view, the menu has “Fit model to window” (Blender's View All), and on a PALM D a click lifts the stone into the hand: the view then lies exactly as the stone does, with Z up. Needs Blender 4.2 or newer; tested against Blender 5.3 run as a Python module (`python tests/blender_test.py` with `pip install bpy`), not yet with its window on screen.
 
+## Voice input
+
+The action “Voice input” starts with one click and stops with the next. Pick what it starts under Apps, in the Chat apps or Desktop profile:
+
+- **Handy** (default): Handy has to be running.
+- **Claude app**: turn on Settings, Desktop app, Quick write, “Dictate anywhere”. PALM holds Right ⌘ from one click to the next.
+- **Codex app**: PALM holds Control-M from one click to the next. If Codex uses another dictation key, set Control-M in Codex, Settings, Keyboard Shortcuts.
+- **Claude Code**: type `/voice tap` once. PALM taps Space to start and to send, and terminals count as chat apps.
+
+A held key is let go when you switch apps, pause or lose the Triki, and after two minutes at the latest. All but Handy need Accessibility permission. The three key-based choices have not been tried with the apps yet.
+
 ## Menu at the cursor
 
 Where the profile says to switch tools, a ring of them opens around the cursor. Tilt toward one to pick it and click to take it, or point at it with the trackpad or mouse and click there. Hold again to close, or leave it for 8 s. On a PALM D in SolidCraft, Blender and SculptForge a hold always opens it, on the desk and in the hand, and it also has the profile's action. A hold on the desk does not wait for a level stone. Where the menu cannot open, a note says why.
