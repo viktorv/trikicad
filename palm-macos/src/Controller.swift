@@ -276,7 +276,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
         // SolidCraft's and Blender's views can be set outright, so the model lies exactly as the stone does.
         let direct = context == .cad ? outputs.control.answers() : context == .blender
-        air = Air(a,pose:tracked ?? Pose(a,heading:heading),bias:motion.bias,direct:direct)
+        air = Air(a,pose:tracked ?? Pose(a,heading:heading),bias:motion.bias,direct:direct,flips:context == .builds)
         flightApp = app; flightContext = context; flying = true
         disarm(); pulse(.mode)
         axes = .zero; degrees = 0; spin = 0

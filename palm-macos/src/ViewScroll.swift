@@ -2,8 +2,9 @@ import Foundation
 import simd
 
 /// A 3D Builds view takes no commands, only what a mouse or a trackpad does. These are the scrolls
-/// it reads as camera moves: two fingers orbit, with Shift they pan, with ⌘ they zoom. They do
-/// nothing harmful elsewhere: with the pointer off the model, the page just scrolls.
+/// its model window reads as camera moves: two fingers move the model across the view, with Shift
+/// they orbit it, with ⌘ they zoom. They do nothing harmful elsewhere: with the pointer off the
+/// model, the page just scrolls.
 struct ViewScroll {
     /// One scroll: points right and down, and the keys it says are held.
     struct Event: Equatable { let x: Int32, y: Int32; let flags: UInt64 }
@@ -20,10 +21,10 @@ struct ViewScroll {
 
     /// Orbits by drag points of 0.008 radians each, as the stone in the hand and a tilt are counted.
     mutating func orbit(_ points: SIMD2<Double>) -> Event? {
-        move(points*(radians/Air.pointsPerDegree/Self.radiansPerPoint),flags:0)
+        move(points*(radians/Air.pointsPerDegree/Self.radiansPerPoint),flags:Self.shift)
     }
     /// Moves the model across the view, point for point.
-    mutating func pan(_ points: SIMD2<Double>) -> Event? { move(points,flags:Self.shift) }
+    mutating func pan(_ points: SIMD2<Double>) -> Event? { move(points,flags:0) }
     /// More than nothing comes closer.
     mutating func zoom(_ amount: Double) -> Event? {
         closer = max(-Self.most,min(Self.most,closer+amount*Self.zoomPoints))

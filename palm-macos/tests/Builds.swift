@@ -4,15 +4,21 @@ import simd
 import AppKit
 #endif
 
-/// Reads scrolls the way the wheel handler of a 3D Builds view does. The browser turns a scroll
-/// of x right and y down into negative deltas. A point of them counts 0.9 of a dragged point,
-/// and the view orbits 0.0055 radians for each of those.
+/// Reads scrolls the way the model window of 3D Builds does. The browser turns a scroll of x right
+/// and y down into negative deltas. There a plain scroll moves the model across the view and one
+/// with Shift orbits it, 0.0055 radians for each 0.9 of a point, sideways mirrored while upside down.
 private struct Viewer {
-    var turned = 0.0, tipped = 0.0 // degrees: the front toward the right, the top toward the user
+    var turned = 0.0, tipped: Double // degrees: the front toward the right, the top toward the user
     var moved = SIMD2<Double>.zero // points the model was panned: right, down
     var size = 1.0
-    mutating func take(_ e: ViewScroll.Event?) {
+    var travel = SIMD2<Double>.zero // all the turning there was, whichever way
+    private var last = -1.0, mirrored = false
+    init(tipped: Double = 0) { self.tipped = tipped }
+    mutating func take(_ e: ViewScroll.Event?, at time: Double = 0) {
         guard let e else { return }
+        // Which way sideways goes is settled when a scroll begins.
+        if time-last > 0.25 { mirrored = cos(tipped*radians) < -0.25 }
+        last = time
         let deltaX = -Double(e.x), deltaY = -Double(e.y)
         if e.flags & ViewScroll.command != 0 {
             size /= exp(max(-0.35,min(0.35,deltaY*0.01))) // the view's factor is a distance
@@ -22,11 +28,16 @@ private struct Viewer {
         precondition(deltaX != 0 && deltaY != 0, "\(e) could pass for a mouse wheel")
         // Two taken together, as browsers do once a frame, must stay under a wheel's notch of 40.
         precondition(abs(deltaX) < 20 && abs(deltaY) < 20, "\(e) could pass for a notch")
-        if e.flags & ViewScroll.shift != 0 { moved -= SIMD2(deltaX,deltaY); return }
-        turned += -deltaX*0.9*0.0055/radians
-        tipped += -deltaY*0.9*0.0055/radians
+        guard e.flags & ViewScroll.shift != 0 else { moved -= SIMD2(deltaX,deltaY); return }
+        let step = SIMD2(-deltaX,-deltaY)*0.9*0.0055/radians
+        turned += mirrored ? -step.x : step.x
+        tipped += step.y
+        travel += SIMD2(abs(step.x),abs(step.y))
     }
 }
+
+/// How far apart two angles are, whole turns aside.
+private func apart(_ a: Double,_ b: Double) -> Double { abs(a-b-((a-b)/360).rounded()*360) }
 
 func buildsTests() throws {
     let claude = "com.anthropic.claudefordesktop", chrome = "com.google.Chrome", own = "pl.servil.palm"
@@ -63,7 +74,7 @@ func buildsTests() throws {
     for item in [Choice.enter3D,.leave3D] { precondition(!item.title.isEmpty && !item.icon.isEmpty) }
     precondition(Choice.enter3D.title == "3D Builds" && Choice.enter3D.title != Choice.leave3D.title)
 
-    // Two fingers orbit. Points are those a drag is counted in elsewhere: 0.008 radians each.
+    // With Shift two fingers orbit. Points are those a drag is counted in elsewhere: 0.008 radians each.
     var scroll = ViewScroll(), view = Viewer()
     let quarter = 90*Air.pointsPerDegree
     for _ in 0..<60 { view.take(scroll.orbit(SIMD2(quarter/60,0))) }
@@ -81,7 +92,7 @@ func buildsTests() throws {
     precondition(scroll.orbit(SIMD2(5000,0))?.x == 19)
     precondition(scroll.orbit(SIMD2(0.001,0))?.x == 19 && scroll.orbit(SIMD2(0.001,0)) == nil)
 
-    // With Shift they pan, point for point.
+    // Without it they pan, point for point.
     scroll = ViewScroll(); view = Viewer()
     for _ in 0..<50 { view.take(scroll.pan(SIMD2(4,-2))) }
     precondition(abs(view.moved.x-200) <= 1 && abs(view.moved.y+100) <= 1,"panned \(view.moved)")
@@ -94,21 +105,51 @@ func buildsTests() throws {
     precondition(abs(view.size-1) < 0.05,"zoomed back \(view.size)")
     precondition(scroll.zoom(0) == nil && scroll.zoom(1)?.x == 0)
     // Each says its own keys, so one held for voice input does not change what it means.
-    precondition(scroll.orbit(SIMD2(5,5))?.flags == 0 && scroll.pan(SIMD2(5,5))?.flags == ViewScroll.shift)
+    precondition(scroll.orbit(SIMD2(5,5))?.flags == ViewScroll.shift && scroll.pan(SIMD2(5,5))?.flags == 0)
 
-    // A stone turned in the hand turns the view as far, and put back it brings the view back.
-    var stone = Held(); view = Viewer(); scroll = ViewScroll()
-    let profile = sensorProfile()
-    var air = Air(profile,pose:Pose(profile,heading:Heading()),bias:stone.bias)
-    func follow() {
-        for case .turn(let points) in stone.events { view.take(scroll.orbit(points)) }
-        stone.events.removeAll()
+    // A stone in the hand turns the model with it, over the top and round, and put back it
+    // brings the view back. The view starts tipped as the window's home view is.
+    for (up,gyro) in [(1.0,1.0),(-1.0,-1.0),(1.0,-1.0),(-1.0,1.0)] {
+        let profile = sensorProfile(up:up,turn:gyro)
+        func lifted() -> (Held,Air,Viewer,ViewScroll) {
+            var stone = Held(); stone.gravitySign = up; stone.turnSign = gyro
+            var air = Air(profile,pose:Pose(profile,heading:Heading()),bias:stone.bias,flips:true)
+            stone.run(&air,seconds:0.3); stone.events.removeAll()
+            return (stone,air,Viewer(tipped:30),ViewScroll())
+        }
+        var (stone,air,view,scroll) = lifted()
+        func move(_ spin: V, seconds: Double) {
+            let from = stone.time
+            stone.run(&air,spin,seconds:seconds)
+            for (i,event) in stone.events.enumerated() {
+                if case .turn(let points) = event { view.take(scroll.orbit(points),at:from+Double(i+1)/104) }
+            }
+            stone.events.removeAll()
+        }
+        func shows(_ turned: Double,_ tipped: Double,_ what: String) {
+            precondition(apart(view.turned,turned) < 5 && apart(view.tipped,tipped) < 5,
+                         "\(what), sensor \(up) \(gyro): view \(view.turned), \(view.tipped), wanted \(turned), \(tipped)")
+        }
+        func rest() { move(.zero,seconds:0.6) }
+
+        move(V(0,0,45),seconds:2); rest(); shows(90,30,"turned a quarter")
+        move(V(0,0,-45),seconds:2); rest(); shows(0,30,"turned back")
+        // Over toward you, the whole way.
+        move(V(45,0,0),seconds:4); rest(); shows(0,210,"tipped over")
+        // Turning it while upside down still turns the model with the hand.
+        move(V(0,0,45),seconds:2); rest(); shows(-90,210,"turned while upside down")
+        move(V(0,0,-45),seconds:2); rest(); move(V(-45,0,0),seconds:4); rest(); shows(0,30,"brought back")
+        // Over sideways shows the bottom too: the view goes over, without spinning on the way.
+        (stone,air,view,scroll) = lifted()
+        move(V(0,45,0),seconds:4); rest(); shows(180,210,"rolled over")
+        precondition(view.travel.x < 260 && view.travel.y < 260,"spun \(view.travel) on the way, sensor \(up) \(gyro)")
+        move(V(0,-45,0),seconds:4); rest(); shows(0,30,"rolled back")
+        // Lying on its side, the view stays still.
+        move(V(0,45,0),seconds:2); rest()
+        let before = view.travel
+        move(.zero,seconds:2)
+        precondition(view.travel == before,"the view moves under a still stone")
     }
-    stone.run(&air,seconds:0.3)
-    stone.run(&air,V(0,0,45),seconds:2); follow() // counterclockwise seen from above
-    precondition(abs(view.turned-90) < 4 && abs(view.tipped) < 4,"stone turned 90: view \(view.turned), \(view.tipped)")
-    stone.run(&air,V(0,0,-45),seconds:2); stone.run(&air,seconds:0.5); follow()
-    precondition(abs(view.turned) < 4,"stone back: view \(view.turned)")
 
     #if canImport(AppKit)
     // What the Mac hands to the browser is what was meant, sideways and keys included.

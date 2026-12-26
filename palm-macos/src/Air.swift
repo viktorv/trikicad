@@ -83,6 +83,24 @@ struct Pose {
         }
         return V(turn,tip,atan2(across,along))/radians
     }
+    /// The view for a window that cannot lean sideways but goes over the top: degrees turned
+    /// counterclockwise, then the top toward the user, all the way round. `over` says it was upside
+    /// down a moment ago. A stone rolled onto its other face is shown by going over, which it does
+    /// only past its side, so that it does not flicker there.
+    func turntable(over: Bool) -> (view: SIMD2<Double>, over: Bool) {
+        let x = place(V(1,0,0)), y = place(V(0,1,0)), z = place(V(0,0,1))
+        let right = V(x.x,y.x,z.x), facing = V(-x.y,-y.y,-z.y), top = V(x.z,y.z,z.z)
+        // The nearest such view with the model upright or upside down, and how near it is.
+        func fit(_ side: Double) -> (view: SIMD2<Double>, near: Double) {
+            let turn = atan2(-side*facing.x+top.x*facing.z, -side*facing.y+top.y*facing.z)
+            let along = top.z-facing.x*sin(turn)-facing.y*cos(turn)
+            let across = facing.z+top.x*sin(turn)+top.y*cos(turn)
+            let near = right.x*cos(turn)-right.y*sin(turn)+hypot(along,across)
+            return (SIMD2(turn,atan2(across,along))/radians, near)
+        }
+        let held = fit(over ? -1 : 1), other = fit(over ? 1 : -1)
+        return other.near > held.near+0.7 ? (other.view, !over) : (held.view, over)
+    }
     /// Where the nose points, if the stone rests within so many degrees of level.
     func resting(within degrees: Double) -> Heading? { angle(up,stone.up) < degrees ? heading : nil }
     /// How far the stone is turned on the desk, for steering after it lands.
@@ -138,11 +156,16 @@ struct Air {
     private let bias: V
     /// The app's view can be set outright. Otherwise it is dragged on from where it was, without roll.
     private let direct: Bool
+    /// The dragged view goes over the top, as a 3D Builds model does.
+    private let flips: Bool
+    private var over = false
+    /// Which way sideways a flipping view goes is settled when a drag begins.
+    private var mirrored = false, moved = -1.0
     private var quietUntil = 0.0
     private var slowSince: Double?
-    /// The pose's view at the start, with the turn counted on past whole circles.
+    /// The pose's view at the start, with turn and tip counted on past whole circles.
     private var start: SIMD2<Double>?
-    private var turned = 0.0
+    private var turned = 0.0, tipped = 0.0
     /// What the app's view has been turned by since the start, in degrees.
     private var sent = V.zero
     /// The pose the view was last set to.
@@ -160,8 +183,11 @@ struct Air {
         let most = max(abs(points.x),abs(points.y)), room = pointsPerSecond*dt
         return most > room ? SIMD2(points.x*room/most,points.y*room/most) : points
     }
-    init(_ profile: Alignment, pose: Pose, bias: V, direct: Bool = false) {
+    /// A flipping view is taken to have started as its home view is, the top this far toward the user.
+    static let homeTip = 30.0
+    init(_ profile: Alignment, pose: Pose, bias: V, direct: Bool = false, flips: Bool = false) {
         self.direct = direct
+        self.flips = flips
         self.profile = profile
         self.pose = pose
         self.bias = bias
@@ -186,9 +212,11 @@ struct Air {
     }
     mutating func update(_ s: Sample, period: Double, at time: Double, speed: Double = 1) -> Event {
         let spin = pose.update(s,bias:bias,period:period)
-        let now = pose.view
-        if start == nil { start = now; turned = now.x }
+        let now: SIMD2<Double>
+        if flips { (now,over) = pose.turntable(over:over) } else { now = pose.view }
+        if start == nil { start = now; turned = now.x; tipped = now.y }
         turned += (now.x-turned) - ((now.x-turned)/360).rounded()*360
+        tipped += (now.y-tipped) - ((now.y-tipped)/360).rounded()*360
 
         if s.held != rawPress { rawPress = s.held; changed = time }
         if !stable && !s.held { grip = .zero }
@@ -229,15 +257,21 @@ struct Air {
         // At rest only a real difference moves the view, so gravity's small corrections do not shiver it.
         let least = spin == .zero ? 0.7 : 0.001
         if !direct {
-            let wanted = SIMD2((turned-start.x)*speed, max(-90,min(90,(now.y-start.y)*speed)))
+            let tip = flips ? (tipped-start.y)*speed : max(-90,min(90,(now.y-start.y)*speed))
+            let wanted = SIMD2((turned-start.x)*speed, tip)
             var step = wanted-SIMD2(sent.x,sent.y)
             let length = simd_length(step)
             guard length > least else { return .none }
             // A mouse drag has no limit of speed, only no sudden leaps.
             if length > 6 { step = SIMD2(step.x*6/length,step.y*6/length) }
+            // A flipping view mirrors sideways while upside down, from when the drag begins.
+            if flips {
+                if time-moved > 0.25 { mirrored = cos((Self.homeTip+sent.y)*radians) < -0.25 }
+                moved = time
+            }
             sent += V(step.x,step.y,0)
             // Counterclockwise from above drags right; the top coming toward you drags down.
-            return .turn(step*Self.pointsPerDegree)
+            return .turn(SIMD2(mirrored ? -step.x : step.x,step.y)*Self.pointsPerDegree)
         }
         if let looked, [V(1,0,0),V(0,1,0),V(0,0,1)].allSatisfy({ angle(looked.place($0),pose.place($0)) <= least }) { return .none }
         looked = pose

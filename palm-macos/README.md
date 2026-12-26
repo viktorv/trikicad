@@ -26,7 +26,9 @@ PALM moves Blender's view through a small add-on; nothing in the scene is change
 
 A 3D Builds model can be turned with Triki too, in the Claude app and in web browsers (in a browser, first turn on Apps, Desktop). PALM cannot see whether a model is on the screen, so you go in by hand: hold the button, pick “3D Builds” in the menu, and put the pointer on the model. Tilt orbits, turn zooms, the menu has Pan and Zoom, and on a PALM D a click lifts the stone into the hand. “Leave 3D” in the menu goes back, so a click starts voice input again.
 
-PALM sends what two fingers on a trackpad would: scroll to orbit, with Shift to pan, with ⌘ to zoom. So keep the view's mouse and trackpad setting on “Default”; with the SolidWorks, Onshape, NX or CATIA setting a scroll zooms instead of orbiting. The view cannot be set outright, so in the hand it turns as far as the stone does, starting from where it was, and it does not roll.
+PALM sends what two fingers on a trackpad would in the model's window: a scroll with Shift orbits, a plain scroll pans, with ⌘ it zooms. So keep the view's mouse and trackpad setting on “Default”; with the SolidWorks, Onshape, NX or CATIA setting a scroll zooms. Other 3D windows of the page, without swipe-to-pan, read Shift the other way round.
+
+In the hand the model goes over with the stone, so turning the stone upside down, either way, shows the bottom. The view cannot be set outright and does not lean sideways: it moves as far as the stone does from where it was, and a stone rolled past its side shows as the model gone over. Start from the view's home position, as PALM takes it to be there when it works out which way sideways goes while upside down.
 
 ## Voice input
 
