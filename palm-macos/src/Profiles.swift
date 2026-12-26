@@ -63,7 +63,7 @@ enum Action:String,CaseIterable,Codable {
     }
 }
 enum Context:String,CaseIterable,Codable {
-    case desktop = "Рабочий стол", cad = "SolidCraft", sculpt = "SculptForge", blender = "Blender", premiere = "Premiere Pro", capcut = "CapCut", video = "Resolve / Final Cut", chat = "Чаты"
+    case desktop = "Рабочий стол", cad = "SolidCraft", sculpt = "SculptForge", blender = "Blender", builds = "3D Builds", premiere = "Premiere Pro", capcut = "CapCut", video = "Resolve / Final Cut", chat = "Чаты"
     /// Apps the view is moved in by messages to them, not by the mouse.
     var bridged:Bool { self == .cad || self == .blender }
     var title:String {
@@ -74,7 +74,12 @@ enum Context:String,CaseIterable,Codable {
         }
     }
     /// Apps with a model to turn, where a PALM D stone can be lifted.
-    var spatial:Bool { bridged || self == .sculpt }
+    var spatial:Bool { bridged || self == .sculpt || self == .builds }
+    /// Apps a 3D Builds view can be open in: Claude and web browsers. Whether one is on the screen
+    /// cannot be seen from outside, so the menu is the way into its profile.
+    static func shows3D(_ bundle:String)->Bool {
+        ["com.anthropic.claudefordesktop","com.apple.safari","com.google.chrome","company.thebrowser.browser","org.mozilla.firefox","com.microsoft.edgemac","com.brave.browser"].contains(bundle.lowercased())
+    }
     static func match(_ bundle:String)->Context {
         let id = bundle.lowercased()
         switch Mode.forApp(id) {
@@ -88,7 +93,7 @@ enum Context:String,CaseIterable,Codable {
     }
     var tools:[Tool] {
         switch self {
-        case .cad,.blender:return [.orbit,.pan,.zoom,.pointer]
+        case .cad,.blender,.builds:return [.orbit,.pan,.zoom,.pointer]
         case .sculpt:return [.sculpt,.zoom,.pointer]
         case .desktop:return [.pointer,.scroll]
         case .chat:return [.scroll,.pointer]
@@ -100,12 +105,12 @@ enum Context:String,CaseIterable,Codable {
         case .cad,.blender:return [.fit,.click,.none]
         case .sculpt:return [.click,.none]
         case .desktop:return [.click,.dictate,.none]
-        case .chat:return [.dictate,.click,.none]
+        case .chat,.builds:return [.dictate,.click,.none]
         default:return [.play,.back,.next]+(self == .premiere ? [.cut] : [])+[.click,.none]
         }
     }
     var defaults: Mapping {
-        Mapping(tools:Array(tools.prefix(bridged ? 3 : self == .sculpt ? 1 : 2)), action:actions[0], tapCycles:self != .desktop && self != .chat)
+        Mapping(tools:Array(tools.prefix(bridged || self == .builds ? 3 : self == .sculpt ? 1 : 2)), action:actions[0], tapCycles:self != .desktop && self != .chat)
     }
 }
 struct Mapping:Codable {
@@ -210,11 +215,13 @@ struct Preferences:Codable {
         if let m = maps[c], m.valid(c) {return m}
         return c.defaults
     }
-    func context(_ bundle:String,own:String)->Context? {
+    /// The profile for the app in front. `view3D` says the menu has gone into a 3D Builds view.
+    func context(_ bundle:String,own:String,view3D:Bool = false)->Context? {
         guard !bundle.isEmpty, bundle != own, bundle != "com.apple.loginwindow" else {return nil}
         if voiceInput == .claudeCode && VoiceInput.terminals.contains(bundle.lowercased()) { return .chat }
         let c = Context.match(bundle)
-        return c == .desktop && !desktop ? nil : c
+        if c == .desktop && !desktop { return nil }
+        return view3D && (c == .chat || c == .desktop) && Context.shows3D(bundle) ? .builds : c
     }
 }
 struct Pointer {
@@ -233,15 +240,22 @@ enum Feedback:String,Codable,CaseIterable {
 }
 /// One item of the menu around the cursor.
 enum Choice:Equatable {
-    case tool(Tool), action(Action)
-    /// The profile's tools, and its action where no gesture of its own reaches it.
-    static func list(_ m:Mapping,lifts:Bool)->[Choice] {
-        m.tools.map(Choice.tool) + (lifts && m.action != .none ? [.action(m.action)] : [])
+    case tool(Tool), action(Action), enter3D, leave3D
+    /// The profile's tools, its action where no gesture of its own reaches it, and the way into
+    /// or out of a 3D Builds view.
+    static func list(_ m:Mapping,lifts:Bool,view:Choice? = nil)->[Choice] {
+        m.tools.map(Choice.tool) + (lifts && m.action != .none ? [.action(m.action)] : []) + (view.map { [$0] } ?? [])
+    }
+    static func view(in context:Context,app bundle:String)->Choice? {
+        if context == .builds { return .leave3D }
+        return (context == .chat || context == .desktop) && Context.shows3D(bundle) ? .enter3D : nil
     }
     var title:String {
         switch self {
         case .tool(let t):return t.title
         case .action(let a):return a.title
+        case .enter3D:return Context.builds.title
+        case .leave3D:return "Leave 3D"
         }
     }
     var icon:String {
@@ -254,6 +268,8 @@ enum Choice:Equatable {
         case .action(.cut):return "scissors"
         case .action(.back):return "backward.frame"
         case .action:return "forward.frame"
+        case .enter3D:return "cube.transparent"
+        case .leave3D:return "arrow.uturn.backward"
         }
     }
 }

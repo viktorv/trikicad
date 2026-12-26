@@ -93,6 +93,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         var pointed:Int? // the item clicked with the trackpad or mouse, until the next sample takes it
     }
     private var radial:OpenRing?
+    /// The menu has gone into a 3D Builds view, in Claude or a browser.
+    private var view3D = false
     private var hold = Hold()
     private let wheel = RingHUD()
     private var led:CBCharacteristic?
@@ -176,7 +178,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         activity = nil
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
         peripheral = nil; rx = nil; led = nil; lit = false; profile = nil; shown = nil
-        decoder = Decoder(); last = 0; live = false; cancel(); recenter()
+        decoder = Decoder(); last = 0; live = false; cancel(); recenter(); view3D = false
         link = message; detail = ""; target = ""; status = "Connect Triki and leave the "+thing+" still for a second."
     }
     private func tick() {
@@ -284,7 +286,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             detail = "For an exact view, turn on Agents through MCP in SolidCraft: Preferences, Assistant."
             toast("In hand, approximate view","Turn on “Agents through MCP” in SolidCraft","exclamationmark.triangle")
         } else {
-            toast("Stone in hand","The model turns with it","hand.raised")
+            toast("Stone in hand",context == .builds ? "Keep the pointer on the model" : "The model turns with it","hand.raised")
         }
     }
     private static let inHand = "Stone in hand · click to put it back, hold for the menu."
@@ -311,7 +313,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         toast(result,context.title+" · "+tool.title,tool.icon)
     }
     private func openRing(_ tool:Tool,context:Context,app:pid_t,holding:Bool,at t:Double) {
-        let items = Choice.list(prefs.map(context),lifts:lifts(context))
+        let view = Choice.view(in:context,app:bundle(app))
+        let items = Choice.list(prefs.map(context),lifts:lifts(context),view:view)
         guard items.count > 1 else { return }
         let ring = Ring(count:items.count,current:items.firstIndex(of:.tool(tool)) ?? 0)
         radial = OpenRing(items:items,ring:ring,context:context,app:app,touched:t,released:!holding)
@@ -319,6 +322,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         status = "Menu · tilt or point to an item and click."
         wheel.show(items,pick:ring.pick)
     }
+    private func bundle(_ app:pid_t) -> String { NSRunningApplication(processIdentifier:app)?.bundleIdentifier ?? "" }
     private func closeRing() {
         guard radial != nil else { return }
         radial = nil; wheel.hide(); disarm()
@@ -342,6 +346,15 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             selected[r.context] = next; currentTool = next.title
             toast(next.title,r.context.title+" · "+next.hint,next.icon)
         case .action(let action): carryOut(action,tool:tool,context:r.context,app:r.app)
+        case .enter3D, .leave3D:
+            view3D = item == .enter3D
+            if view3D { selected[.builds] = nil }
+            if let next = prefs.context(bundle(r.app),own:Bundle.main.bundleIdentifier ?? "pl.servil.palm",view3D:view3D) {
+                let tool = selected[next] ?? prefs.map(next).tools[0]
+                currentTool = tool.title; pulse(.mode)
+                if view3D { toast(next.title,"Point at the model, then tilt and turn",item.icon) }
+                else { toast(tool.title,next.title+" · "+tool.hint,tool.icon) }
+            }
         }
         return item
     }
@@ -370,7 +383,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     /// The menu without a Triki, to look at from the profile editor.
     func previewRing(_ context:Context) {
         guard radial == nil else { return }
-        wheel.show(Choice.list(prefs.map(context),lifts:stone && context.spatial),pick:0)
+        let view = Choice.view(in:context,app:"com.anthropic.claudefordesktop")
+        wheel.show(Choice.list(prefs.map(context),lifts:stone && context.spatial,view:view),pick:0)
         DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in
             if self?.radial == nil { self?.wheel.hide() }
         }
@@ -399,8 +413,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             var click:Double?
             if case .click(let duration) = event { click = duration }
             let item = steer(Reading(held:flight.down,click:click),flight.tilt,t)
-            // A tool works on the desk, so picking one sends the stone there.
+            // A tool works on the desk, so picking one sends the stone there. So does leaving 3D.
             if case .tool? = item { picked = item; flight.land() }
+            if item == .leave3D { picked = item; flight.land() }
             // Fitting animates, and turning meanwhile would stop it halfway.
             if case .action(.fit)? = item { flight.wait(until:t+Air.viewSettles) }
         }
@@ -470,7 +485,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let app = NSWorkspace.shared.frontmostApplication
         let id = app?.bundleIdentifier ?? ""
         guard let current = app?.processIdentifier,
-              let context = prefs.context(id,own:Bundle.main.bundleIdentifier ?? "pl.servil.palm"),
+              let context = prefs.context(id,own:Bundle.main.bundleIdentifier ?? "pl.servil.palm",view3D:view3D),
               allows(id) else {
             pid = -1
             if currentTool != "Monitor" {currentTool = "Monitor"}

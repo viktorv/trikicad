@@ -120,7 +120,8 @@ final class Outputs {
     var lastVoice = -10.0
     var voice = Voice()
     var lastTurn = -10.0
-    func reset() { pointer = Pointer(); jog = Jog(); wheel = 0; remainder = .zero; lastTurn = -10 }
+    var viewScroll = ViewScroll()
+    func reset() { pointer = Pointer(); jog = Jog(); wheel = 0; remainder = .zero; lastTurn = -10; viewScroll = ViewScroll() }
     /// Starts or stops the chosen voice input.
     func dictate(_ input:VoiceInput) -> String {
         let now = ProcessInfo.processInfo.systemUptime
@@ -168,6 +169,18 @@ final class Outputs {
         if let point = CGEvent(source:nil)?.location { event?.location = point }
         event?.post(tap:.cgSessionEventTap)
     }
+    /// The event macOS delivers for a camera scroll. Its keys are set outright, so one held for
+    /// voice input does not turn an orbit into a zoom.
+    static func scrollEvent(_ scroll:ViewScroll.Event) -> CGEvent? {
+        let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:2,wheel1:scroll.y,wheel2:scroll.x,wheel3:0)
+        event?.flags = CGEventFlags(rawValue:scroll.flags)
+        return event
+    }
+    private func send(_ scroll:ViewScroll.Event?) {
+        guard let scroll, let event = Self.scrollEvent(scroll) else { return }
+        if let point = CGEvent(source:nil)?.location { event.location = point }
+        event.post(tap:.cgSessionEventTap)
+    }
     private func drag(_ delta:SIMD2<Double>) {
         remainder += delta
         let dx = Int64(remainder.x), dy = Int64(remainder.y)
@@ -209,6 +222,7 @@ final class Outputs {
     /// Drags the view by so many points, right and down, as the stone in the hand turns.
     func orbit(_ points:SIMD2<Double>,context:Context) {
         if context == .sculpt { drag(points); return }
+        if context == .builds { send(viewScroll.orbit(points)); return }
         setPan(false)
         bridge.send(["t":"axis","x":points.x,"y":points.y],to:app(context))
     }
@@ -241,6 +255,11 @@ final class Outputs {
             let p = CGPoint(x:pt.x+step.x,y:pt.y+step.y)
             CGEvent(mouseEventSource:nil,mouseType:.mouseMoved,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)
         case .orbit,.pan:
+            if context == .builds {
+                send(tool == .pan ? viewScroll.pan(delta) : viewScroll.orbit(delta))
+                send(viewScroll.zoom(zoom))
+                return
+            }
             setPan(tool == .pan)
             // More than SolidCraft orbits in a second would queue there and turn on after the stone is level.
             let points = tool == .orbit && context == .cad ? Air.within(delta,dt:dt) : delta
@@ -248,7 +267,8 @@ final class Outputs {
             if zoom != 0 && tool.zoomsOnTurn {bridge.send(["t":"zoom","d":zoom],to:app(context))}
         case .zoom:
             let d = axes.y*dt*gain*14
-            if context.bridged {
+            if context == .builds { send(viewScroll.zoom(d)) }
+            else if context.bridged {
                 setPan(false)
                 if d != 0 {bridge.send(["t":"zoom","d":d],to:app(context))}
             } else {scroll(d*10)}

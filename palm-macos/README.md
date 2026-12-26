@@ -22,6 +22,12 @@ Press Connect, then calibrate at rest, right tilt, forward tilt and clockwise tw
 
 PALM moves Blender's view through a small add-on; nothing in the scene is changed. Click “Blender add-on” at the bottom of the PALM window, drag `palm_blender.py` onto Blender's window, tick “Enable on Install” and press OK. The status line then says “Blender connected”. In Blender, tilt orbits, pans and zooms the largest 3D view, the menu has “Fit model to window” (Blender's View All), and on a PALM D a click lifts the stone into the hand: the view then lies exactly as the stone does, with Z up. Needs Blender 4.2 or newer; tested against Blender 5.3 run as a Python module (`python tests/blender_test.py` with `pip install bpy`), not yet with its window on screen.
 
+## 3D Builds in Claude
+
+A 3D Builds model can be turned with Triki too, in the Claude app and in web browsers (in a browser, first turn on Apps, Desktop). PALM cannot see whether a model is on the screen, so you go in by hand: hold the button, pick “3D Builds” in the menu, and put the pointer on the model. Tilt orbits, turn zooms, the menu has Pan and Zoom, and on a PALM D a click lifts the stone into the hand. “Leave 3D” in the menu goes back, so a click starts voice input again.
+
+PALM sends what two fingers on a trackpad would: scroll to orbit, with Shift to pan, with ⌘ to zoom. So keep the view's mouse and trackpad setting on “Default”; with the SolidWorks, Onshape, NX or CATIA setting a scroll zooms instead of orbiting. The view cannot be set outright, so in the hand it turns as far as the stone does, starting from where it was, and it does not roll.
+
 ## Voice input
 
 The action “Voice input” starts with one click and stops with the next. Pick what it starts under Apps, in the Chat apps or Desktop profile:

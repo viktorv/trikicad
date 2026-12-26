@@ -67,9 +67,9 @@ import simd
         precondition(pointer.move(.zero,dt:0.02,gain:1) == .zero && pointer.remainder == .zero)
         let blender = "org.blenderfoundation.blender"
         precondition(Mode.forApp(blender) == .blender && prefs.context(blender,own:own) == .blender)
-        precondition(Context.allCases.filter(\.bridged) == [.cad,.blender] && Context.allCases.filter(\.spatial) == [.cad,.sculpt,.blender])
+        precondition(Context.allCases.filter(\.bridged) == [.cad,.blender] && Context.allCases.filter(\.spatial) == [.cad,.sculpt,.blender,.builds])
         precondition(Preferences().map(.blender).tools == [.orbit,.pan,.zoom] && Preferences().map(.blender).action == .fit)
-        print("PASS 8 profiles, click mapping, desktop lock, app routing, haptic cues, cursor integration and stop")
+        print("PASS 9 profiles, click mapping, desktop lock, app routing, haptic cues, cursor integration and stop")
         var jog = Jog()
         let frames = (0..<50).map { _ in jog.frames(rate:40,dt:0.02,sensitivity:1) }.reduce(0,+)
         precondition(frames == 10)
@@ -78,6 +78,7 @@ import simd
         try stoneTests()
         try flightTests()
         try menuTests()
+        try buildsTests()
         try pictureTests()
         try channelTests()
         if CommandLine.arguments.contains("--bridge") {

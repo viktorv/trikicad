@@ -9,7 +9,7 @@ struct Editor:View {
     }
     var body:some View {
         HStack(alignment:.top,spacing:22) {
-            VStack(alignment:.leading,spacing:7) {
+            VStack(alignment:.leading,spacing:5) {
                 Text("APPS").font(.caption.bold()).tracking(1).foregroundStyle(.secondary).padding(.bottom,5)
                 ForEach(Context.allCases,id:\.self) { item in
                     Button {c.choice = item; c.index = 0} label:{
@@ -17,7 +17,7 @@ struct Editor:View {
                             Image(systemName:c.prefs.map(item).tools[0].icon).frame(width:22)
                             Text(item.title)
                             Spacer()
-                        }.padding(9).background(choice == item ? sea.opacity(0.18):.clear,in:RoundedRectangle(cornerRadius:10))
+                        }.padding(6).background(choice == item ? sea.opacity(0.18):.clear,in:RoundedRectangle(cornerRadius:10))
                     }.buttonStyle(.plain)
                 }
                 Divider()
@@ -44,6 +44,10 @@ struct Editor:View {
                 HStack {
                     Text(choice.title).font(.title2.bold());Spacer()
                     Button("Reset") { c.prefs.maps[choice] = nil; c.index = 0 }
+                }
+                if choice == .builds {
+                    Text("For a model in 3D Builds, in Claude or a browser. Hold the button there and pick 3D Builds in the menu; Leave 3D goes back. Keep the pointer on the model.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }
                 if choice == .desktop {
                     Toggle("Use in all other apps too",isOn:$c.prefs.desktop)
