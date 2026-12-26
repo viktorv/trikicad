@@ -16,3 +16,19 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Check launcher syntax
         run: bash -n Start-TrikiCAD.command
+
+  palm:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run PALM tests
+        run: bash palm-macos/tests/run.sh
+      - name: Build PALM
+        run: bash palm-macos/build.sh
+      - name: Pack the app
+        run: ditto -c -k --keepParent palm-macos/PALM.app PALM-mac.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: PALM-mac
+          path: PALM-mac.zip

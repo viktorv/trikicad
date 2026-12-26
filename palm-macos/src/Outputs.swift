@@ -3,46 +3,59 @@ import Network
 import ApplicationServices
 
 enum Mode: String, CaseIterable {
-    case automatic = "Авто"
+    case automatic = "Auto"
     case cad = "SolidCraft"
     case sculpt = "SculptForge"
-    case edit = "Монтаж"
-    case chat = "AI-чат"
-    case monitor = "Монитор"
+    case blender = "Blender"
+    case edit = "Video editing"
+    case chat = "AI chat"
+    case monitor = "Monitor"
     static func forApp(_ id: String) -> Mode {
         let key = id.lowercased()
         if key == "io.tangencylabs.solidcraft" { return .cad }
         if key == "org.sculptforge.sculptforge" { return .sculpt }
+        if key == "org.blenderfoundation.blender" { return .blender }
         if ["com.lemon.lvoverseas","com.apple.finalcut","com.blackmagic-design.davinciresolve","com.blackmagic-design.davinciresolvelite"].contains(key) || key.hasPrefix("com.adobe.premierepro") { return .edit }
         if ["com.openai.codex","com.openai.chat","com.anthropic.claudefordesktop","com.openai.chatgpt"].contains(key) { return .chat }
         return .monitor
     }
     var explanation: String {
         switch self {
-        case .automatic: return "Профиль следует за активным приложением."
-        case .cad: return "Наклон — орбита · поворот — зум · клик — панорама · удержание 0,8 с — вписать"
-        case .sculpt: return "Курсор над моделью. Наклон — правая протяжка · поворот — зум."
-        case .edit: return "Выдели таймлайн. Поворот — ← / → · клик — пробел · наклон вбок — перемотка."
-        case .chat: return "Поворот или наклон — прокрутка · клик — начать или закончить диктовку Handy."
-        case .monitor: return "Проверка движений без отправки команд."
+        case .automatic: return "The profile follows the active app."
+        case .cad: return "Tilt orbits · turn zooms · click pans · hold fits"
+        case .sculpt: return "Pointer over the model. Tilt right-drags, turn zooms."
+        case .blender: return "Tilt orbits, turn zooms. Needs the PALM add-on."
+        case .edit: return "Select the timeline. Turn steps frames, click is Space, sideways tilt shuttles."
+        case .chat: return "Turn or tilt scrolls, click starts or stops voice input."
+        case .monitor: return "Check movements without sending commands."
         }
     }
 }
 
+/// The line that SolidCraft's 3D mouse support and the PALM add-on for Blender connect to.
 final class Bridge {
     private var listener: NWListener?
     private var clients = [ObjectIdentifier:NWConnection]()
-    private var ready = Set<ObjectIdentifier>()
-    private(set) var status = "Ожидаю SolidCraft"
+    private var apps = [ObjectIdentifier:String]() // who each client said it is
+    private static let names = ["solidcraft":"SolidCraft","blender":"Blender"]
+    private static let waiting = "Waiting for SolidCraft or Blender · 8765"
+    private(set) var status = Bridge.waiting
+    var connected: Set<String> { Set(apps.values) }
     var pan = false
+    private let port: UInt16
+    init(port: UInt16 = 8765) { self.port = port }
+    private func report() {
+        let here = connected.compactMap { Self.names[$0] }.sorted()
+        status = here.isEmpty ? Self.waiting : here.joined(separator:" and ")+" connected"
+    }
     func start() {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:8765)
+        parameters.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:NWEndpoint.Port(rawValue:port)!)
         do {
             let server = try NWListener(using:parameters)
             listener = server
             server.stateUpdateHandler = { [weak self] state in
-                if case .failed = state { self?.status = "Порт 8765 занят. Останови старый драйвер." }
+                if case .failed = state { self?.status = "Port 8765 is busy. Stop the old driver." } // the app's own port
             }
             server.newConnectionHandler = { [weak self] client in
                 guard let self else { return }
@@ -51,7 +64,7 @@ final class Bridge {
                 client.start(queue:.main)
                 self.receive(client, Data())
                 DispatchQueue.main.asyncAfter(deadline:.now()+4) { [weak self] in
-                    if self?.ready.contains(id) != true { self?.drop(client) }
+                    if self?.apps[id] == nil { self?.drop(client) }
                 }
             }
             server.start(queue:.main)
@@ -60,25 +73,25 @@ final class Bridge {
     private func drop(_ client:NWConnection) {
         let id = ObjectIdentifier(client)
         clients[id] = nil
-        ready.remove(id)
+        apps[id] = nil
         client.cancel()
-        if ready.isEmpty { status = "Ожидаю SolidCraft · 8765" }
+        report()
     }
     private func receive(_ client:NWConnection,_ pending:Data) {
         client.receive(minimumIncompleteLength:1,maximumLength:4096) { [weak self] data,_,end,error in
             guard let self else { return }
             guard !end, error == nil, let data else { self.drop(client); return }
             let id = ObjectIdentifier(client)
-            if !self.ready.contains(id) {
+            if self.apps[id] == nil {
                 let buffer = pending+data
                 if buffer.count > 4096 { self.drop(client); return }
                 guard let lf = buffer.firstIndex(of:10) else { self.receive(client,buffer); return }
                 guard let hello = try? JSONSerialization.jsonObject(with:buffer.prefix(upTo:lf)) as? [String:Any],
-                      hello["t"] as? String == "hello", hello["app"] as? String == "solidcraft" else {
+                      hello["t"] as? String == "hello", let app = hello["app"] as? String, Self.names[app] != nil else {
                     self.drop(client); return
                 }
-                self.ready.insert(id)
-                self.status = "SolidCraft подключён"
+                self.apps[id] = app
+                self.report()
                 self.write(["t":"hello","server":"TrikiCAD","device":"Triki"],to:client)
                 self.write(["t":"mode","mode":"pan","on":self.pan],to:client)
             }
@@ -92,29 +105,49 @@ final class Bridge {
             if error != nil { self?.drop(client) }
         })
     }
-    func send(_ message:[String:Any]) {
-        for id in ready { if let client = clients[id] { write(message,to:client) } }
+    /// To one app's clients, or to all.
+    func send(_ message:[String:Any],to app:String? = nil) {
+        for (id,name) in apps where app == nil || app == name { if let client = clients[id] { write(message,to:client) } }
     }
 }
 
 final class Outputs {
     let bridge = Bridge()
+    let control = SolidControl()
     var jog = Jog()
     var wheel = 0.0
     var remainder = SIMD2<Double>.zero
     var lastVoice = -10.0
+    var voice = Voice()
     var lastTurn = -10.0
-    func reset() { pointer = Pointer(); jog = Jog(); wheel = 0; remainder = .zero; lastTurn = -10 }
-    func dictate() -> String {
+    var viewScroll = ViewScroll()
+    func reset() { pointer = Pointer(); jog = Jog(); wheel = 0; remainder = .zero; lastTurn = -10; viewScroll = ViewScroll() }
+    /// Starts or stops the chosen voice input.
+    func dictate(_ input:VoiceInput) -> String {
         let now = ProcessInfo.processInfo.systemUptime
-        guard now-lastVoice > 0.55 else { return "Подожди полсекунды" }
+        guard now-lastVoice > 0.55 else { return "Wait half a second" }
         lastVoice = now
+        press(voice.toggle(input,at:now))
+        if input == .handy { return handy() }
+        return input == .claudeCode ? "Voice input toggled" : voice.listening ? "Voice input on" : "Voice input off"
+    }
+    /// Lets go of a key still held for voice input.
+    func stopVoice() { press(voice.release()) }
+    func expireVoice() { press(voice.expired(at:ProcessInfo.processInfo.systemUptime)) }
+    private func press(_ keys:[KeyStroke]) {
+        for key in keys {
+            let event = CGEvent(keyboardEventSource:nil,virtualKey:key.code,keyDown:key.down)
+            event?.flags = CGEventFlags(rawValue:key.flags)
+            event?.post(tap:.cghidEventTap)
+        }
+    }
+    private func handy() -> String {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier:"com.pais.handy").first,
-              let url = app.executableURL else { return "Запусти Handy и выбери поле ввода" }
+              let url = app.executableURL else { return "Start Handy and pick a text field" }
         let task = Process()
         task.executableURL = url
         task.arguments = ["--toggle-transcription"]
-        do { try task.run(); return "Команда диктовки передана Handy" }
+        do { try task.run(); return "Voice input toggled" }
         catch { return "Handy · "+error.localizedDescription }
     }
     private func key(_ code:CGKeyCode, pid:pid_t, flags:CGEventFlags = []) {
@@ -124,14 +157,31 @@ final class Outputs {
             event?.postToPid(pid)
         }
     }
-    private func scroll(_ value:Double,pid:pid_t) {
+    private func scroll(_ value:Double) {
         wheel += value
         let amount = Int32(wheel)
         if amount == 0 { return }
         wheel -= Double(amount)
-        CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:amount,wheel2:0,wheel3:0)?.postToPid(pid)
+        // Scrolling and dragging go through the window server, as a mouse's do:
+        // posted to a process they are often lost.
+        let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:amount,wheel2:0,wheel3:0)
+        event?.flags = [] // not a zoom while voice input holds a key down
+        if let point = CGEvent(source:nil)?.location { event?.location = point }
+        event?.post(tap:.cgSessionEventTap)
     }
-    private func drag(_ delta:SIMD2<Double>,pid:pid_t) {
+    /// The event macOS delivers for a camera scroll. Its keys are set outright, so one held for
+    /// voice input does not turn an orbit into a zoom.
+    static func scrollEvent(_ scroll:ViewScroll.Event) -> CGEvent? {
+        let event = CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:2,wheel1:scroll.y,wheel2:scroll.x,wheel3:0)
+        event?.flags = CGEventFlags(rawValue:scroll.flags)
+        return event
+    }
+    private func send(_ scroll:ViewScroll.Event?) {
+        guard let scroll, let event = Self.scrollEvent(scroll) else { return }
+        if let point = CGEvent(source:nil)?.location { event.location = point }
+        event.post(tap:.cgSessionEventTap)
+    }
+    private func drag(_ delta:SIMD2<Double>) {
         remainder += delta
         let dx = Int64(remainder.x), dy = Int64(remainder.y)
         guard dx != 0 || dy != 0, let start = CGEvent(source:nil)?.location else { return }
@@ -143,7 +193,7 @@ final class Outputs {
             event?.setIntegerValueField(.mouseEventDeltaX,value:x)
             event?.setIntegerValueField(.mouseEventDeltaY,value:y)
             event?.setIntegerValueField(.mouseEventClickState,value:1)
-            event?.postToPid(pid)
+            event?.post(tap:.cgSessionEventTap)
         }
         mouse(.rightMouseDown,start)
         let length = hypot(Double(dx),Double(dy))
@@ -162,24 +212,38 @@ final class Outputs {
             bridge.send(["t":"mode","mode":"pan","on":pan])
         }
     }
-    func action(_ action:Action,pid:pid_t)->String {
+    /// Which of the bridge's apps a profile is for.
+    private func app(_ context:Context) -> String { context == .blender ? "blender" : "solidcraft" }
+    /// Sets the app's view outright: radians of yaw, pitch and roll.
+    func look(_ view:V,context:Context) {
+        if context == .blender { bridge.send(["t":"look","yaw":view.x,"pitch":view.y,"roll":view.z],to:app(context)) }
+        else { control.look(yaw:view.x,pitch:view.y,roll:view.z) }
+    }
+    /// Drags the view by so many points, right and down, as the stone in the hand turns.
+    func orbit(_ points:SIMD2<Double>,context:Context) {
+        if context == .sculpt { drag(points); return }
+        if context == .builds { send(viewScroll.orbit(points)); return }
+        setPan(false)
+        bridge.send(["t":"axis","x":points.x,"y":points.y],to:app(context))
+    }
+    func action(_ action:Action,context:Context,pid:pid_t,voice input:VoiceInput)->String {
         switch action {
         case .none:break
         case .click:
-            guard let pt = CGEvent(source:nil)?.location else {return "Нет позиции курсора"}
+            guard let pt = CGEvent(source:nil)?.location else {return "No cursor position"}
             for type in [CGEventType.leftMouseDown,.leftMouseUp] {
                 let e = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:pt,mouseButton:.left)
                 e?.flags = []; e?.setIntegerValueField(.mouseEventClickState,value:1)
                 e?.post(tap:.cghidEventTap)
             }
-        case .fit:bridge.send(["t":"view","name":"fit"])
-        case .dictate:return dictate()
+        case .fit:bridge.send(["t":"view","name":"fit"],to:app(context))
+        case .dictate:return dictate(input)
         case .play:key(49,pid:pid)
         case .cut:key(40,pid:pid,flags:.maskCommand)
         case .next:key(124,pid:pid)
         case .back:key(123,pid:pid)
         }
-        return action.rawValue
+        return action.title
     }
     func move(_ tool:Tool,context:Context,pid:pid_t,axes:SIMD2<Double>,turn:Double,dt:Double,gain:Double,time:Double) {
         let delta = SIMD2(axes.x,-axes.y)*(460*dt*gain)
@@ -191,19 +255,27 @@ final class Outputs {
             let p = CGPoint(x:pt.x+step.x,y:pt.y+step.y)
             CGEvent(mouseEventSource:nil,mouseType:.mouseMoved,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)
         case .orbit,.pan:
+            if context == .builds {
+                send(tool == .pan ? viewScroll.pan(delta) : viewScroll.orbit(delta))
+                send(viewScroll.zoom(zoom))
+                return
+            }
             setPan(tool == .pan)
-            if delta != .zero {bridge.send(["t":"axis","x":delta.x,"y":delta.y])}
-            if zoom != 0 && tool == .orbit {bridge.send(["t":"zoom","d":zoom])}
+            // More than SolidCraft orbits in a second would queue there and turn on after the stone is level.
+            let points = tool == .orbit && context == .cad ? Air.within(delta,dt:dt) : delta
+            if points != .zero {bridge.send(["t":"axis","x":points.x,"y":points.y],to:app(context))}
+            if zoom != 0 && tool.zoomsOnTurn {bridge.send(["t":"zoom","d":zoom],to:app(context))}
         case .zoom:
             let d = axes.y*dt*gain*14
-            if context == .cad {
+            if context == .builds { send(viewScroll.zoom(d)) }
+            else if context.bridged {
                 setPan(false)
-                if d != 0 {bridge.send(["t":"zoom","d":d])}
-            } else {scroll(d*10,pid:pid)}
+                if d != 0 {bridge.send(["t":"zoom","d":d],to:app(context))}
+            } else {scroll(d*10)}
         case .sculpt:
-            if delta != .zero {drag(delta,pid:pid)}
-            scroll(zoom*10,pid:pid)
-        case .scroll:scroll((axes.y*820-turn*3)*dt*gain,pid:pid)
+            if delta != .zero {drag(delta)}
+            scroll(zoom*10)
+        case .scroll:scroll((axes.y*820-turn*3)*dt*gain)
         case .timeline,.frame:
             if turn != 0 {lastTurn = time}
             let shuttle = tool == .timeline && abs(axes.x)>0.22 && time-lastTurn>0.25 ? axes.x*108 : 0
