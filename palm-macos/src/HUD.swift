@@ -1,4 +1,33 @@
 import SwiftUI
+/// Frosted glass under a view: what is behind the window, blurred and cut to a rounded shape. It is
+/// kept active by hand, as these panels never take focus and macOS would draw their glass dull. It
+/// lies under the view, not in it, so the view still gets every click.
+private func frosted(_ view:NSView,glass frame:NSRect,radius:CGFloat,size:NSSize) -> NSView {
+    let blur = NSVisualEffectView(frame:frame)
+    blur.material = .hudWindow; blur.blendingMode = .behindWindow; blur.state = .active
+    blur.appearance = NSAppearance(named:.vibrantDark) // the writing on it is white
+    let mask = NSImage(size:NSSize(width:radius*2+1,height:radius*2+1),flipped:false) { rect in
+        NSColor.black.setFill(); NSBezierPath(roundedRect:rect,xRadius:radius,yRadius:radius).fill()
+        return true
+    }
+    mask.capInsets = NSEdgeInsets(top:radius,left:radius,bottom:radius,right:radius); mask.resizingMode = .stretch
+    blur.maskImage = mask
+    let box = NSView(frame:NSRect(origin:.zero,size:size))
+    view.frame = box.bounds
+    box.addSubview(blur); box.addSubview(view)
+    return box
+}
+/// The light on the glass: a faint tint, a sheen from above and a bright rim.
+private struct Pane<Outline:InsettableShape>:View {
+    let outline:Outline
+    var body:some View {
+        ZStack {
+            outline.fill(Color(red:0.045,green:0.2,blue:0.18).opacity(0.3))
+            outline.fill(LinearGradient(colors:[.white.opacity(0.14),.clear],startPoint:.top,endPoint:.center))
+            outline.strokeBorder(LinearGradient(colors:[.white.opacity(0.55),.white.opacity(0.06),.white.opacity(0.25)],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1)
+        }
+    }
+}
 struct Badge:View {
     let title:String, text:String, icon:String
     var body:some View {
@@ -11,7 +40,7 @@ struct Badge:View {
             }
             Spacer(minLength:0)
         }.padding(.horizontal,16).frame(width:355,height:84)
-        .background(Color(red:0.045,green:0.16,blue:0.15).opacity(0.97),in:RoundedRectangle(cornerRadius:20))
+        .background(Pane(outline:RoundedRectangle(cornerRadius:20,style:.circular)))
     }
 }
 final class HUD {
@@ -26,7 +55,8 @@ final class HUD {
         p.isOpaque = false; p.backgroundColor = .clear; p.level = .floating
         p.ignoresMouseEvents = true; p.hidesOnDeactivate = false; p.hasShadow = false
         p.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
-        p.contentView = NSHostingView(rootView:Badge(title:title,text:text,icon:icon))
+        let size = NSSize(width:355,height:84)
+        p.contentView = frosted(NSHostingView(rootView:Badge(title:title,text:text,icon:icon)),glass:NSRect(origin:.zero,size:size),radius:20,size:size)
         let x = pos.x+385 > area.maxX ? pos.x-378 : pos.x+23
         let y = pos.y-108 < area.minY ? pos.y+22 : pos.y-103
         p.setFrameOrigin(NSPoint(x:max(area.minX+6,min(x,area.maxX-361)),y:max(area.minY+6,min(y,area.maxY-90))))
@@ -41,7 +71,7 @@ struct Wheel:View {
     let items:[Choice], pick:Int
     var body:some View {
         ZStack {
-            Circle().fill(Color(red:0.045,green:0.16,blue:0.15).opacity(0.95)).frame(width:308,height:308)
+            Pane(outline:Circle()).frame(width:308,height:308)
             ForEach(items.indices,id:\.self) { i in
                 let angle = Double(i)/Double(items.count)*2*Double.pi
                 VStack(spacing:5) {
@@ -49,10 +79,11 @@ struct Wheel:View {
                     Text(items[i].title).font(.system(size:11,weight:.semibold)).lineLimit(2).multilineTextAlignment(.center)
                 }
                 .frame(width:86,height:60)
-                .background(i == pick ? sea : Color.white.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+                .background(i == pick ? sea.opacity(0.88) : Color.white.opacity(0.11),in:RoundedRectangle(cornerRadius:14))
+                .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(.white.opacity(i == pick ? 0.5 : 0.16),lineWidth:1))
                 .offset(x:CGFloat(sin(angle))*104,y:CGFloat(-cos(angle))*104)
             }
-            Text("Tilt or point,\nthen click").font(.system(size:11)).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.65))
+            Text("Tilt or point,\nthen click").font(.system(size:11)).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.8))
         }.frame(width:320,height:320).foregroundStyle(.white)
     }
 }
@@ -90,7 +121,8 @@ final class RingHUD {
             let fresh = Pointed(rootView:Wheel(items:items,pick:pick))
             fresh.over = { [weak self] in self?.over?($0) }
             fresh.chosen = { [weak self] in self?.chosen?($0) }
-            view = fresh; p.contentView = fresh
+            view = fresh
+            p.contentView = frosted(fresh,glass:NSRect(x:6,y:6,width:308,height:308),radius:154,size:NSSize(width:320,height:320))
         }
         if !p.isVisible { // it opens around the cursor and stays there
             let pos = NSEvent.mouseLocation
