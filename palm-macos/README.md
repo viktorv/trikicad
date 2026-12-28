@@ -2,6 +2,17 @@
 
 PALM 0.2 is a native Swift prototype for using a HOPX Triki as a motion controller. It runs in the menu bar and offers configurable profiles for CAD, sculpting, editing and chat workflows.
 
+## What has been tried
+
+PALM is a prototype. Tried with a real Triki: calibration, the stone on the Device tab, the menu at the cursor and starting Handy with a click. Treat everything else as **experimental**, as it has not been confirmed with a real Triki in its present form. That includes:
+
+- the stone in the hand, in SolidCraft, Blender, SculptForge and 3D Builds
+- the Blender add-on
+- turning 3D Builds models (an earlier version was tried and has been changed since)
+- hold to talk
+- voice input in the Claude app, Codex and Claude Code
+- video editors
+
 ## Requirements
 
 Apple Silicon Mac, macOS 14 or newer, and Apple command line developer tools to build. Bluetooth is required for Triki. System-wide input requires Accessibility permission.
@@ -82,8 +93,8 @@ The Device tab draws the stone as it lies, seen from your seat, and names the si
 
 In SolidCraft and Blender the stone is one to one. Where the view is dragged, in SculptForge and without the channel, “Speed” in the profile sets how far the model turns.
 
-This has been tested with simulated sensor data only, not yet with a printed PALM D.
+The in-hand view in its present form has been tested with simulated sensor data only.
 
 The haptic test uses macOS feedback on compatible hardware. Triki itself has no haptic actuator. The proposed external haptic board is not implemented in this version.
 
-A downloadable macOS archive is available in the PALM v0.2.0 release. The existing Python TrikiCAD launcher remains available at the repository root.
+The macOS archive in the PALM v0.2.0 release is older than this source and has no PALM D support, so build from source for what is described here. The existing Python TrikiCAD launcher remains available at the repository root.
