@@ -1,0 +1,36 @@
+partdown 2
+part "Face plate" {
+  material "PLA"
+  color "#c9cac5"
+  made by print(walls: 3, infill: 100)
+
+  // why: the pegs keep it from turning, so its dot always points forward and stays right over the green LED.
+  sketch side on xz { outline = path([11, 47.2], line([12, 47.2]), line([12, 48.3]), line([14.4, 50.7]), line([14.4, 51.3]), line([13.2, 51.3]), line([13.2, 54]), line([8.95, 54]), line([8.95, 52.1]), line([11, 50.05])) }
+  body = revolve(side, axis: y)
+  // Raised dot: it marks the front and glows when the LED blinks.
+  sketch dot_side on yz { dot_half = path([11.1, 53.4], line([13.1, 53.4]), line([13.1, 54]), arc([11.1, 55.1], through: [12.241, 54.807])) }
+  dot = revolve(dot_side, axis: y, at: 11.1)
+  // A light tube round the LED. It also stops the button from turning.
+  sketch tube_plan on xy(52.5) { tube_c = circle(d: 4.2, center: [0, 11.1]) & circle(d: 24) }
+  tube = extrude(tube_plan, 4.7, down: true)
+  // why: the dot is closed by a skin 0.6 thick, so light passes and dirt does not.
+  sketch light_side on yz { light_half = path([11.1, 47], line([12.4, 47]), line([12.4, 53.93]), arc([11.1, 54.5], through: [11.809, 54.352])) }
+  light_path = cut(light_side, axis: y, at: 11.1)
+  // why: open on the button's side, so the button's skirt passes under the slit here too and dirt cannot fall straight in.
+  sketch tube_open_side on xz { tube_open = polygon([[8, 46], [10.1, 46], [10.1, 50.9], [8.9, 52.1], [8, 52.1]]) }
+  tube_opening = cut(tube_open_side, axis: y)
+  sketch peg_plan on xy(48.4) {
+    notch_a = circle(d: 3, center: [7.171, -9.870])
+    notch_b = circle(d: 3, center: [9.870, 7.171])
+  }
+  notches = cut(peg_plan, depth: 2)
+  // Room over the solder points and the white part of the board.
+  sketch relief_plan on xy(48.1) {
+    over_e = circle(d: 4.2, center: [10.6, 0])
+    over_w = circle(d: 4.2, center: [-10.5, 0])
+    over_white = rect(4.6, 3.6, center: [-0.9, -10.9])
+  }
+  reliefs = cut(relief_plan, depth: 0.9)
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

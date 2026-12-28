@@ -1,0 +1,19 @@
+partdown 2
+part "Threaded stud" {
+  material "PLA"
+  color "#565c5e"
+  made by print(walls: 4, infill: 40)
+
+  // why: joins body and base with no glue, so a base with another curve can be swapped in.
+  sketch plan on xy(5) { rod_c = circle(d: 24) }
+  body = extrude(plan, 13)
+  turns = thread(body.sides, pitch: 2, length: 13, from: body.start)
+  // Tapered ends, so the threads find each other.
+  sketch taper_side on xz { low = polygon([[10.3, 5], [13, 5], [13, 7.7]])
+    high = polygon([[10.3, 18], [13, 18], [13, 15.3]]) }
+  tapers = cut(taper_side, axis: y)
+  sketch slot_plan on xy(18) { slot_r = rect(30, 2.4) }
+  coin_slot = cut(slot_plan, depth: 2.5)
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [cos(25 deg), sin(25 deg), 0])
+}
