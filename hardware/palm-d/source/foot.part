@@ -1,0 +1,21 @@
+partdown 2
+part "Rocker base" {
+  material "PLA"
+  color "#565c5e"
+  made by print(walls: 4, infill: 20)
+
+  // why: a small foot in place of the wide base, for a light tilt. The flat keeps a straight click level.
+  sketch side on xz(-0.000) { outline = path([0.000, 0], line([10.000, 0]), arc([22.000, 1.842], radius: 40, way: ccw), line([22.000, 1.842]), line([0.000, 1.842])) }
+  body = revolve(side, axis: y, at: 0.000)
+  // why: the skirt carries the body's line down to the foot. It stays on or above the line from the foot's edge to the body's rim, so it never reaches the desk before the rim does.
+  sketch low on xy(1.842) { low_c = circle(d: 44, center: [0.000, 0.000]) }
+  sketch high on xy(9.55) { high_c = circle(d: 92) }
+  skirt = loft([low, high])
+  lip = extrude(high, 0.45)
+  sketch stud_plan on xy(10) { stud_c = circle(d: 22.5) }
+  stud_hole = cut(stud_plan, depth: 6)
+  stud_thread = thread(stud_hole.walls, pitch: 2, length: 6, from: stud_hole.floor)
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [cos(165 deg), sin(165 deg), 0])
+  frame print_bed = place(origin: [0, 0, 10], z: [0, 0, 1])
+}

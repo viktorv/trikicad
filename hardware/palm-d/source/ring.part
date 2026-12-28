@@ -1,0 +1,21 @@
+partdown 2
+part "Clamping ring" {
+  material "PLA"
+  color "#c9cac5"
+  made by print(walls: 4, infill: 60)
+
+  // Screws down onto the face plate, which presses the board into its cup. Unscrew it to change the coin cell.
+  sketch side on xz { outline = path([14.7, 47.3], line([16.2, 47.3]), line([16.2, 47.5]), line([17.5, 48.8]), line([17.5, 50.8]), line([16.4, 50.8]), line([16.4, 52.5]), line([14.7, 52.5])) }
+  body = revolve(side, axis: y)
+  ring_thread = thread(body.sides.near([17.5, 0, 50]), pitch: 1.5)
+  // The flat head that you see. Its step rests on the face plate.
+  sketch head_side on xz { head_o = path([13.4, 51.3], line([16.4, 51.3]), line([16.4, 52]), line([16.75, 52]), line([17.55, 52.8]), line([17.55, 53.7]), line([17.25, 54]), line([13.4, 54])) }
+  head = revolve(head_side, axis: y)
+  // Six wide, soft scoops: press fingertips into opposite ones to turn the ring.
+  sketch scoop_side on xz { scoop_half = path([15.350, 52.800], arc([17.585, 53.638], through: [16.543, 53.016]), arc([18.550, 54.000], through: [18.035, 53.907]), line([18.550, 54.600]), line([15.350, 54.600])) }
+  scoop = cut(scoop_side, axis: y, at: 15.35)
+  scoops = spin(scoop, count: 6, about: z)
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [cos(-62 deg), sin(-62 deg), 0])
+  frame print_bed = place(origin: [0, 0, 47.3], z: [0, 0, -1], x: [1, 0, 0])
+}

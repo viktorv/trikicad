@@ -1,0 +1,31 @@
+partdown 2
+part "Button" {
+  material "PLA"
+  color "#1d6a53"
+  made by print(walls: 3, infill: 100)
+
+  // why: testers found the button loose. The skirt and the neck both guide it, and the sloped skirt holds it under the face plate. The dome's radius carries on into the turret.
+  sketch side on xz { outline = path([0, 47.7], line([2, 47.7]), line([2, 49.0]), line([10.8, 49.0]), line([10.8, 49.6]), line([8.8, 51.6]), line([8.8, 54.6]), arc([0, 57.8], through: [5.280, 56.742])) }
+  body = revolve(side, axis: y)
+  // Room for the light tube of the face plate.
+  sketch tube_gap_plan on xy(52.5) { tube_gap = circle(d: 4.6, center: [0, 11.1]) - circle(d: 19.5) }
+  tube_gap_cut = cut(tube_gap_plan, depth: 4.5)
+  // why: thin ribs take up the play, so the button neither rattles nor rocks. They rub in on first use.
+  sketch neck_ribs_plan on xy(52) {
+    r0 = circle(d: 1.2, center: [7.231, 4.175])
+    r1 = circle(d: 1.2, center: [-7.231, 4.175])
+    r2 = circle(d: 1.2, center: [-0.000, -8.350])
+  }
+  neck_ribs = extrude(neck_ribs_plan, 2.4)
+  sketch skirt_ribs_plan on xy(49) {
+    r0 = circle(d: 1.2, center: [8.963, 5.175])
+    r1 = circle(d: 1.2, center: [-8.963, 5.175])
+    r2 = circle(d: 1.2, center: [-0.000, -10.350])
+  }
+  skirt_ribs = extrude(skirt_ribs_plan, 0.65)
+
+  frame o = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame axis = place(origin: [0, 0, 47.7], z: [0, 0, 1], x: [1, 0, 0])
+  // Printed standing on its stem, so the face you touch never lies on supports.
+  frame print_bed = place(origin: [0, 0, 47.7], z: [0, 0, -1], x: [1, 0, 0])
+}
