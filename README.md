@@ -10,6 +10,12 @@ This is PALM D, the current design: a palm-sized stone with the bare Triki board
 
 [Build PALM D](hardware/palm-d/README.md) · [Get the app](#software) · [How it got here](#how-it-got-here) · [Help out](#help-wanted)
 
+## Watch it
+
+[![The new PALM D shape, and a lean turning a 3D model](docs/media/palm-d.gif)](docs/media/palm-d.mp4?raw=true)
+
+[Download the full video, with sound](docs/media/palm-d.mp4?raw=true) (MP4, 100 seconds, 8 MB): how the shape came about, how it works and how to build it.
+
 ## What is Triki?
 
 HOPX developed Triki, a Bluetooth motion controller the size of a bottle cap. Żabka sells it in Poland for games in its Żappka mobile app. This project reads the controller's gyroscope, accelerometer and button directly over Bluetooth Low Energy and uses them to navigate a 3D viewport. [Meet the HOPX team](https://hopx.co/) · [Żabka's Triki hardware guide](https://triki.zabka.pl/)
@@ -35,7 +41,7 @@ The [build guide](hardware/palm-d/README.md) has the STL files, print settings a
 
 | You have | Try | Start here |
 | --- | --- | --- |
-| A Triki and a Mac | The PALM 0.2 app, or the Python driver for SolidCraft and SculptForge | [Software](#software) |
+| A Triki and a Mac | The PALM app, or the Python driver for SolidCraft and SculptForge | [Software](#software) |
 | Also a 3D printer | Triki-Desk, a simple holder for the Triki in its own casing | [Print Triki-Desk](#print-triki-desk) |
 | Also the will to open your Triki | PALM D, the stone | [Build guide](hardware/palm-d/README.md) and the [app for the stone](#the-app-for-palm-d) |
 
@@ -44,26 +50,23 @@ The [build guide](hardware/palm-d/README.md) has the STL files, print settings a
 | | Works | Not done yet |
 | --- | --- | --- |
 | PALM D shell | The newest body is printed and comfortable to work with. On the first print the click was good and the LED showed through the white plastic | More hands than ours to try it |
-| [PALM 0.2 release](https://github.com/viktorv/trikicad/releases/tag/palm-v0.2.0) | Menu bar app for the Triki as it comes | No PALM D support |
-| App in [pull request 1](https://github.com/viktorv/trikicad/pull/1) | PALM D support, a tool menu at the cursor, SolidCraft, SculptForge, Blender and voice input. It builds on a Mac and has tests that run on simulated sensor data | Not merged yet. Much of it, including Blender and most voice input choices, has not been tried with a real Triki |
+| [PALM app](palm-macos/README.md), built from source | PALM D support and a menu at the cursor. Tried with a real Triki: calibration, the stone on the Device tab, the menu and starting voice input with Handy | The stone in the hand, the Blender add-on, turning 3D Builds models and most voice input choices are [experimental](palm-macos/README.md#what-has-been-tried) |
+| [PALM 0.2.0 download](https://github.com/viktorv/trikicad/releases/tag/palm-v0.2.0) | Menu bar app for the Triki as it comes | Older than the source, with no PALM D support |
 | TrikiCAD Python driver | SolidCraft and SculptForge, run from Terminal | Made for the Triki in a holder, not for the stone |
 
 ## Software
 
 ### PALM for macOS
 
-[PALM](palm-macos/README.md) is a native Swift menu bar application with motion profiles and calibration. It needs an Apple Silicon Mac with macOS 14 or newer. Download version 0.2.0 from the [release page](https://github.com/viktorv/trikicad/releases/tag/palm-v0.2.0).
+[PALM](palm-macos/README.md) is a native Swift menu bar application with motion profiles and calibration. It needs an Apple Silicon Mac with macOS 14 or newer. Build it from source for the current features. The [0.2.0 download](https://github.com/viktorv/trikicad/releases/tag/palm-v0.2.0) is older and has no PALM D support.
 
 ### The app for PALM D
 
-Support for the stone is still in [pull request 1](https://github.com/viktorv/trikicad/pull/1), so build it from that branch. You need Apple's command line developer tools.
+Build the app from source. You need Apple's command line developer tools.
 
 ```sh
 git clone https://github.com/viktorv/trikicad.git
-cd trikicad
-git fetch origin pull/1/head:palm-d
-git switch palm-d
-cd palm-macos
+cd trikicad/palm-macos
 bash build.sh
 open PALM.app
 ```
@@ -114,7 +117,7 @@ The first version also has an [engineering drawing](docs/media/first-drawing-A3.
 This is a good moment to join: the shape is still changing.
 
 - Print PALM D and [tell us](https://github.com/viktorv/trikicad/issues) how it feels in your hand. Photos are welcome.
-- Try the app from pull request 1 with a real Triki, especially in Blender and with voice input.
+- Try the [experimental parts of the app](palm-macos/README.md#what-has-been-tried) with a real Triki, especially the stone in the hand, Blender and voice input.
 - Make it easier to tilt away from you without lifting your palm.
 - Design swappable finger and palm pads. A first snap-in version had play and crunched when pressed hard.
 - Draw a parametric source for the newest body.
