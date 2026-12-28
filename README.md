@@ -12,9 +12,9 @@ This is PALM D, the current design: a palm-sized stone with the bare Triki board
 
 ## Watch it
 
-[![The new PALM D shape, and a lean turning a 3D model](docs/media/palm-d.gif)](docs/media/palm-d.mp4)
+[![The new PALM D shape, and a lean turning a 3D model](docs/media/palm-d.gif)](docs/media/palm-d.mp4?raw=true)
 
-[The full video](docs/media/palm-d.mp4) is 100 seconds, without sound: how the shape came about, how it works and how to build it.
+[Download the full video, with sound](docs/media/palm-d.mp4?raw=true) (MP4, 100 seconds, 8 MB): how the shape came about, how it works and how to build it.
 
 ## What is Triki?
 
