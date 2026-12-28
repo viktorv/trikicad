@@ -11,6 +11,6 @@
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSBluetoothAlwaysUsageDescription</key><string>Для получения наклона, вращения и нажатий с твоего Triki.</string>
-<key>NSBluetoothPeripheralUsageDescription</key><string>Для подключения к Triki.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>To read tilt, rotation and clicks from your Triki.</string>
+<key>NSBluetoothPeripheralUsageDescription</key><string>To connect to Triki.</string>
 </dict></plist>
