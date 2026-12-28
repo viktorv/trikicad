@@ -10,6 +10,12 @@ This is PALM D, the current design: a palm-sized stone with the bare Triki board
 
 [Build PALM D](hardware/palm-d/README.md) · [Get the app](#software) · [How it got here](#how-it-got-here) · [Help out](#help-wanted)
 
+## Watch it
+
+[![The new PALM D shape, and a lean turning a 3D model](docs/media/palm-d.gif)](docs/media/palm-d.mp4)
+
+[The full video](docs/media/palm-d.mp4) is 100 seconds, without sound: how the shape came about, how it works and how to build it.
+
 ## What is Triki?
 
 HOPX developed Triki, a Bluetooth motion controller the size of a bottle cap. Żabka sells it in Poland for games in its Żappka mobile app. This project reads the controller's gyroscope, accelerometer and button directly over Bluetooth Low Energy and uses them to navigate a 3D viewport. [Meet the HOPX team](https://hopx.co/) · [Żabka's Triki hardware guide](https://triki.zabka.pl/)
