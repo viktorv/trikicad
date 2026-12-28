@@ -105,7 +105,12 @@ struct Main: View {
                 Image(systemName:"gyroscope").font(.largeTitle).foregroundStyle(sea)
                 VStack(alignment:.leading) {
                     Text("PALM").font(.title.bold())
-                    HStack { Circle().fill(c.live ? sea : .secondary).frame(width:7,height:7); Text(c.link).foregroundStyle(.secondary) }
+                    HStack {
+                        Circle().fill(c.live ? sea : .secondary).frame(width:7,height:7); Text(c.link).foregroundStyle(.secondary)
+                        if let level = c.battery {
+                            Label("\(level) %",systemImage:Battery.symbol(level)).foregroundStyle(.secondary).help("Battery level, as Triki reports it")
+                        }
+                    }
                 }
                 Spacer()
                 Picker("",selection:$c.editing) {

@@ -74,6 +74,10 @@ import simd
         let frames = (0..<50).map { _ in jog.frames(rate:40,dt:0.02,sensitivity:1) }.reduce(0,+)
         precondition(frames == 10)
         precondition(Mode.forApp("com.lemon.lvoverseas") == .edit && Mode.forApp("com.openai.codex") == .chat && Mode.forApp("com.apple.Finder") == .monitor)
+        // Triki's battery is shown only when it answers with a level.
+        precondition(Battery.level(Data([87])) == 87 && Battery.level(Data([100])) == 100 && Battery.level(Data([1])) == 1)
+        precondition([Data(),Data([0]),Data([101]),Data([255]),Data([50,0])].allSatisfy { Battery.level($0) == nil },"not a level")
+        precondition([100,88,87,63,62,38,37,13,12,1].map(Battery.symbol) == ["100","100","75","75","50","50","25","25","0","0"].map { "battery."+$0+"percent" })
         print("PASS packets, 4 orientations, rest, axis rejection, directions, twist, persistence, button, timeout, jog and profiles")
         try stoneTests()
         try flightTests()

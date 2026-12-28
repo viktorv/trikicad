@@ -32,6 +32,18 @@ struct Decoder {
     }
 }
 
+/// Triki's battery, read as the standard Bluetooth battery level: one byte, 0 to 100.
+enum Battery {
+    /// nil for what is not a level. A running Triki at zero is a service that measures nothing.
+    static func level(_ data: Data) -> Int? {
+        guard data.count == 1, let value = data.first, (1...100).contains(value) else { return nil }
+        return Int(value)
+    }
+    static func symbol(_ level: Int) -> String {
+        "battery."+(level > 87 ? "100" : level > 62 ? "75" : level > 37 ? "50" : level > 12 ? "25" : "0")+"percent"
+    }
+}
+
 struct Alignment: Codable {
     var normal: V
     var right: V

@@ -110,6 +110,7 @@ struct Tray: View {
     @Environment(\.openWindow) var openWindow
     var body:some View {
         Text(c.link)
+        if let level = c.battery { Text("Battery \(level) %") }
         Text(c.paused ? "Paused" : c.live ? c.currentTool : "PALM")
         Button("Open PALM") {openWindow(id:"main"); NSApp.activate(ignoringOtherApps:true)}
         Button(c.paused ? "Resume":"Pause") {c.paused.toggle()}

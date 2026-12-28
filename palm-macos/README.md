@@ -10,6 +10,7 @@ PALM is a prototype. Tried with a real Triki: calibration, the stone on the Devi
 - the Blender add-on
 - turning 3D Builds models (an earlier version was tried and has been changed since)
 - hold to talk
+- the battery level
 - voice input in the Claude app, Codex and Claude Code
 - video editors
 
@@ -61,6 +62,8 @@ Where the profile says to switch tools, a ring of them opens around the cursor. 
 The cursor, scrolling and clicks need Accessibility permission. With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named “PALM Local” (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, Blender, SculptForge, video editors and chats, control is off until you turn it on under Apps, Desktop.
 
 Triki's green light is switched on by the app while the button is down.
+
+The window and the menu bar menu show Triki's battery level when Triki reports one over Bluetooth. A coin cell holds its voltage for long and drops near the end, so read the figure as rough.
 
 Turning zooms while orbiting and while panning. After a click, control resumes as soon as the stone is level, without a message about it.
 

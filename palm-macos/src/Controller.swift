@@ -6,6 +6,8 @@ import ApplicationServices
 final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     @Published var editing = false; @Published var index = 0; @Published var choice = Context.desktop
     @Published var link = "Not connected"
+    /// Triki's battery in percent, if it says.
+    @Published var battery:Int?
     @Published var active = false
     @Published var live = false
     @Published var ready = false
@@ -102,6 +104,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var talkTimer: Timer?
     private let wheel = RingHUD()
     private var led:CBCharacteristic?
+    // The standard battery service. Control works without it.
+    private let power = CBUUID(string:"180F")
+    private let powerLevel = CBUUID(string:"2A19")
+    private var gauge:CBCharacteristic?
+    private var asked = 0.0
     private var lit = false
     private var timer: Timer?
     // The stone is mirror-symmetric, so both hands share one calibration.
@@ -185,6 +192,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         activity = nil
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
         peripheral = nil; rx = nil; led = nil; lit = false; profile = nil; shown = nil
+        gauge = nil; battery = nil
         decoder = Decoder(); last = 0; live = false; cancel(); recenter(); view3D = false
         link = message; detail = ""; target = ""; status = "Connect Triki and leave the "+thing+" still for a second."
     }
@@ -197,6 +205,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if last == 0 && now-started > 18 { stop("No data. Check the battery and close other drivers."); return }
         if last > 0 && now-last > 5 { stop("Connection lost. Connect Triki again."); return }
         if live && now-last > 0.35 { live = false; zero(); link = "Data stopped" }
+        if live, let gauge, now-asked > 300 { asked = now; peripheral?.readValue(for:gauge) }
     }
     func centralManagerDidUpdateState(_ central:CBCentralManager) {
         guard active else { return }
@@ -217,7 +226,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         load(); started = now; link = "Connecting…"; central.connect(p)
     }
     func centralManager(_ central:CBCentralManager,didConnect p:CBPeripheral) {
-        if p === peripheral { p.discoverServices([service]) }
+        if p === peripheral { p.discoverServices([service,power]) }
     }
     func centralManager(_ central:CBCentralManager,didFailToConnect p:CBPeripheral,error:Error?) {
         if p === peripheral { stop("Could not connect") }
@@ -229,16 +238,26 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard p === peripheral else { return }
         guard let s = p.services?.first(where:{$0.uuid == service}) else { stop("Triki service not found"); return }
         p.discoverCharacteristics([input,output,lamp],for:s)
+        let battery = p.services?.first(where:{$0.uuid == power})
+        NSLog("Triki battery service: %@",battery == nil ? "none" : "found")
+        if let battery { p.discoverCharacteristics([powerLevel],for:battery) }
     }
     func peripheral(_ p:CBPeripheral,didDiscoverCharacteristicsFor s:CBService,error:Error?) {
         guard p === peripheral else { return }
+        if s.uuid == power {
+            gauge = s.characteristics?.first(where:{$0.uuid == powerLevel})
+            guard let gauge else { return }
+            asked = now; p.readValue(for:gauge)
+            if gauge.properties.contains(.notify) { p.setNotifyValue(true,for:gauge) }
+            return
+        }
         rx = s.characteristics?.first(where:{$0.uuid == output})
         led = s.characteristics?.first(where:{$0.uuid == lamp}) // optional: control works without it
         guard rx != nil, let tx = s.characteristics?.first(where:{$0.uuid == input}) else { stop("Sensor channels not found"); return }
         p.setNotifyValue(true,for:tx)
     }
     func peripheral(_ p:CBPeripheral,didUpdateNotificationStateFor c:CBCharacteristic,error:Error?) {
-        guard p === peripheral else { return }
+        guard p === peripheral, c.uuid == input else { return } // the battery's refusal stops nothing
         guard c.isNotifying, let rx else { stop("No Bluetooth notifications"); return }
         p.writeValue(Data([0x20,0x10,0,0xD0,7,0x68,0,3]),for:rx,type:rx.properties.contains(.write) ? .withResponse : .withoutResponse)
     }
@@ -246,6 +265,12 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if p === peripheral && c.uuid == output && error != nil { stop("The sensor did not start") }
     }
     func peripheral(_ p:CBPeripheral,didUpdateValueFor c:CBCharacteristic,error:Error?) {
+        if p === peripheral && c.uuid == powerLevel {
+            guard let data = c.value, error == nil else { return }
+            NSLog("Triki battery level bytes: %@",data.map { String($0) }.joined(separator:" "))
+            battery = Battery.level(data)
+            return
+        }
         guard p === peripheral, c.uuid == input, let data = c.value, error == nil else { return }
         let frames = decoder.feed(data)
         guard !frames.isEmpty else { return }
