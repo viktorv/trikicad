@@ -4,7 +4,7 @@ PALM D is a palm-sized stone that holds the bare board of a HOPX Triki. You prin
 
 ![Exploded view of the clamping ring, face plate, button, Triki board, body, stud and foot](../../docs/media/exploded.png)
 
-**Status.** The first body was printed and used by hand. The newest body, `body.stl`, has not been printed yet. It has the same sockets and threads as the first one.
+**Status.** The newest body, `body.stl`, has been printed and is comfortable to work with. It has the same sockets and threads as the first one.
 
 ## You need
 
@@ -34,8 +34,8 @@ Choose instead, if you like:
 | File | Difference | Printed? |
 | --- | --- | --- |
 | [`body-first-print.stl`](body-first-print.stl) | The first body, without the finger groove and high back. All other parts fit it | Yes |
-| [`foot-small.stl`](foot-small.stl) | 14 mm flat spot: lighter to tilt, easier to tip backwards | No |
-| [`face-plate-smooth.stl`](face-plate-smooth.stl) | No raised dot | No |
+| [`foot-small.stl`](foot-small.stl) | 14 mm flat spot: lighter to tilt, easier to tip backwards | Not confirmed |
+| [`face-plate-smooth.stl`](face-plate-smooth.stl) | No raised dot | Not confirmed |
 
 ## Assemble
 
@@ -59,7 +59,7 @@ Build the app as described in [the app for PALM D](../../README.md#the-app-for-p
 ## Known issues
 
 - Tilting the stone away from you lifts the palm behind it. The app reaches full speed at a small angle in that direction to make up for it.
-- The ribs that stop the button rattling may need a few strokes of a needle file. The ribbed buttons we printed were slightly tight. The ribs in `button.stl` are lower and have not been printed.
+- The ribs that stop the button rattling may need a few strokes of a needle file. The ribbed buttons we printed were slightly tight. The ribs in `button.stl` are lower still, and we have not confirmed them in print.
 
 ## Edit the shape
 

@@ -6,7 +6,7 @@
 
 This is PALM D, the current design: a palm-sized stone with the bare Triki board inside. Nothing is soldered.
 
-> **An early prototype, built in the open.** The first PALM D shell has been printed and used by hand. The newest body shown here has not been printed yet, and parts of the newest app have not been tried with real hardware. See [what works today](#what-works-today).
+> **An early prototype, built in the open.** The body shown here has been printed and is comfortable to work with. Parts of the newest app have not been tried with real hardware. See [what works today](#what-works-today).
 
 [Build PALM D](hardware/palm-d/README.md) · [Get the app](#software) · [How it got here](#how-it-got-here) · [Help out](#help-wanted)
 
@@ -43,7 +43,7 @@ The [build guide](hardware/palm-d/README.md) has the STL files, print settings a
 
 | | Works | Not done yet |
 | --- | --- | --- |
-| PALM D shell | The first shape was printed and used: comfortable in either hand, a good click, the LED visible through the white plastic | The newest body has not been printed |
+| PALM D shell | The newest body is printed and comfortable to work with. On the first print the click was good and the LED showed through the white plastic | More hands than ours to try it |
 | [PALM 0.2 release](https://github.com/viktorv/trikicad/releases/tag/palm-v0.2.0) | Menu bar app for the Triki as it comes | No PALM D support |
 | App in [pull request 1](https://github.com/viktorv/trikicad/pull/1) | PALM D support, a tool menu at the cursor, SolidCraft, SculptForge, Blender and voice input. It builds on a Mac and has tests that run on simulated sensor data | Not merged yet. Much of it, including Blender and most voice input choices, has not been tried with a real Triki |
 | TrikiCAD Python driver | SolidCraft and SculptForge, run from Terminal | Made for the Triki in a holder, not for the stone |
@@ -105,7 +105,7 @@ The [user guide](docs/guide.md) covers the alternative wrist gesture, recovery, 
 4. **First PALM D print.** One pebble that turns and rocks as a whole. It was good to hold, but heavy to tilt and the button was a reach.
 5. **Small foot, new button.** The wide base became a small foot, and the button a dome with thin ribs against rattle.
 6. **Trial pads.** Stick-on shapes were tried for the finger and the palm. A groove in front and a high back felt best.
-7. **Today.** Those two shapes are part of the body. It has not been printed yet.
+7. **Today.** Those two shapes are part of the body. It is printed and comfortable to work with.
 
 The first version also has an [engineering drawing](docs/media/first-drawing-A3.pdf), made before it was printed. Some parts have changed since.
 
@@ -113,7 +113,7 @@ The first version also has an [engineering drawing](docs/media/first-drawing-A3.
 
 This is a good moment to join: the shape is still changing.
 
-- Print the newest body and [tell us](https://github.com/viktorv/trikicad/issues) how it feels. Photos are welcome.
+- Print PALM D and [tell us](https://github.com/viktorv/trikicad/issues) how it feels in your hand. Photos are welcome.
 - Try the app from pull request 1 with a real Triki, especially in Blender and with voice input.
 - Make it easier to tilt away from you without lifting your palm.
 - Design swappable finger and palm pads. A first snap-in version had play and crunched when pressed hard.
