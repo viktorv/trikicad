@@ -141,7 +141,8 @@ final class Outputs {
             event?.post(tap:.cghidEventTap)
         }
     }
-    private func handy() -> String {
+    /// Starts or stops Handy.
+    func handy() -> String {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier:"com.pais.handy").first,
               let url = app.executableURL else { return "Start Handy and pick a text field" }
         let task = Process()
@@ -149,6 +150,14 @@ final class Outputs {
         task.arguments = ["--toggle-transcription"]
         do { try task.run(); return "Voice input toggled" }
         catch { return "Handy · "+error.localizedDescription }
+    }
+    /// Return, as from the keyboard, to the app in front, without what the hand happens to hold.
+    func enter() {
+        for down in [true,false] {
+            let event = CGEvent(keyboardEventSource:nil,virtualKey:36,keyDown:down)
+            event?.flags = []
+            event?.post(tap:.cghidEventTap)
+        }
     }
     private func key(_ code:CGKeyCode, pid:pid_t, flags:CGEventFlags = []) {
         for down in [true,false] {

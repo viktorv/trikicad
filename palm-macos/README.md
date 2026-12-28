@@ -39,6 +39,8 @@ The action “Voice input” starts with one click and stops with the next. Pick
 - **Codex app**: PALM holds Control-M from one click to the next. If Codex uses another dictation key, set Control-M in Codex, Settings, Keyboard Shortcuts.
 - **Claude Code**: type `/voice tap` once. PALM taps Space to start and to send, and terminals count as chat apps.
 
+**Hold to talk, let go to send** (Apps, Chat apps, with Handy; off until you tick it): hold the button while you speak and let go. PALM tells Handy to start and to stop, waits for Handy to paste the text, then presses Return. A click opens the menu, where “Voice input” still dictates without sending. It needs Accessibility permission, Handy pasting through the clipboard (its default) and Handy’s Auto Submit off. It does not send if you switch apps meanwhile, or if the Triki drops while you speak; then the text stays in the field. Terminals are not included: Return would run what was said as a command.
+
 A held key is let go when you switch apps, pause or lose the Triki, and after two minutes at the latest. All but Handy need Accessibility permission. The three key-based choices have not been tried with the apps yet.
 
 ## Menu at the cursor

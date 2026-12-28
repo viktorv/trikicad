@@ -96,6 +96,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     /// The menu has gone into a 3D Builds view, in Claude or a browser.
     private var view3D = false
     private var hold = Hold()
+    /// Holding the button to talk, and the send that follows.
+    private var talk = Talk()
+    private var talkApp: pid_t = -1
+    private var talkTimer: Timer?
     private let wheel = RingHUD()
     private var led:CBCharacteristic?
     private var lit = false
@@ -108,7 +112,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if (0.25...2.0).contains(saved) { gain = saved }
         status = "Connect Triki and leave the "+thing+" still for a second."
         outputs.bridge.start()
-        NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:nil,queue:.main) { [weak self] _ in self?.outputs.stopVoice() }
+        NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:nil,queue:.main) { [weak self] _ in
+            self?.outputs.stopVoice()
+            if self?.talk.listening == true { _ = self?.outputs.handy() } // Handy must not go on listening
+        }
         wheel.over = { [weak self] item in self?.hover(item) }
         wheel.chosen = { [weak self] item in self?.point(item) }
         timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { [weak self] _ in self?.tick() }
@@ -124,7 +131,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         // Landing, a reset or a break in the stream ends a flight; the turn followed so far counts.
         if let flight = air { heading = flight.heading }
         air = nil; flying = false; tracked = nil
-        outputs.stopVoice()
+        outputs.stopVoice(); cutTalk()
         radial = nil; wheel.hide()
         announce = true; dropout = Dropout()
         pid = -1; disarm()
@@ -303,18 +310,80 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if wizard == nil, let nose = pose.resting(within:a.reach) { heading = nose }
         show(pose,t)
     }
+    private func startTalk(app:pid_t,at t:Double) {
+        guard let steps = talk.begin(at:t) else {
+            toast("Still sending","Hold again in a moment","hourglass")
+            return
+        }
+        if !steps.isEmpty {
+            let result = outputs.handy()
+            guard result == "Voice input toggled" else {
+                talk = Talk(); detail = result
+                toast(result,"Hold to talk","exclamationmark.triangle")
+                return
+            }
+        }
+        talkApp = app; pulse(.action)
+        status = "Listening · let go to send."
+        toast("Listening","Let go to send","mic")
+    }
+    /// The button is up: Handy is told to stop, and Return waits for what it types.
+    private func sendTalk() {
+        announce = false; disarm() // the press was spent talking, so its release is no click
+        pulse(.action)
+        toast("Sending","When Handy has typed it","paperplane")
+        watchTalk()
+    }
+    /// Stops listening without sending: what was said stays in the text field.
+    private func cutTalk() {
+        guard talk.recording else { return }
+        talk.end(send:false,at:now)
+        toast("Not sent","Handy types it, you send it","exclamationmark.triangle")
+        watchTalk()
+    }
+    /// On its own clock, so a lost Triki cannot leave Handy listening or a message unsent.
+    private func watchTalk() {
+        guard talkTimer == nil else { return }
+        talkTimer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] _ in self?.tickTalk() }
+    }
+    private func tickTalk() {
+        // Only the count is read, never what is on the clipboard.
+        switch talk.tick(clipboard:NSPasteboard.general.changeCount,at:now) {
+        case .toggle: _ = outputs.handy()
+        case .send:
+            let problem:String? = !trusted ? "PALM needs Accessibility to press Return" :
+                NSWorkspace.shared.frontmostApplication?.processIdentifier != talkApp ? "You switched apps" : nil
+            if let problem {
+                detail = "Not sent: "+problem
+                toast("Not sent",problem,"exclamationmark.triangle")
+            } else {
+                outputs.enter(); pulse(.action)
+                detail = "Dictation sent."
+                toast("Sent","Voice input","paperplane.fill")
+            }
+        case .nothing: toast("Not sent","Handy typed nothing","exclamationmark.triangle")
+        case nil: break
+        }
+        if !talk.pending { talkTimer?.invalidate(); talkTimer = nil }
+    }
     private func carryOut(_ action:Action,tool:Tool,context:Context,app:pid_t) {
         guard action != .none else { return }
+        if action == .dictate && talk.busy(at:now) {
+            toast("Still sending","Try again in a moment","hourglass")
+            return
+        }
         // Handy is told by command line; the other voice inputs need their keys pressed.
         let allowed = trusted || action == .fit || (action == .dictate && prefs.voiceInput == .handy)
         let result = allowed ? outputs.action(action,context:context,pid:app,voice:prefs.voiceInput) : "Accessibility permission needed"
         if allowed && (result == action.title || result.hasPrefix("Voice input")) {pulse(.action)}
+        // Holding after a click goes on with what Handy is already hearing.
+        if result == "Voice input toggled" && prefs.talks(context) { talk.clicked(at:now) }
         detail = result == action.title ? "Last command: "+result : result
         toast(result,context.title+" · "+tool.title,tool.icon)
     }
     private func openRing(_ tool:Tool,context:Context,app:pid_t,holding:Bool,at t:Double) {
         let view = Choice.view(in:context,app:bundle(app))
-        let items = Choice.list(prefs.map(context),lifts:lifts(context),view:view)
+        let items = Choice.list(prefs.map(context),lifts:lifts(context),talks:prefs.talks(context),view:view)
         guard items.count > 1 else { return }
         let ring = Ring(count:items.count,current:items.firstIndex(of:.tool(tool)) ?? 0)
         radial = OpenRing(items:items,ring:ring,context:context,app:app,touched:t,released:!holding)
@@ -384,7 +453,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func previewRing(_ context:Context) {
         guard radial == nil else { return }
         let view = Choice.view(in:context,app:"com.anthropic.claudefordesktop")
-        wheel.show(Choice.list(prefs.map(context),lifts:stone && context.spatial,view:view),pick:0)
+        wheel.show(Choice.list(prefs.map(context),lifts:stone && context.spatial,talks:prefs.talks(context),view:view),pick:0)
         DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in
             if self?.radial == nil { self?.wheel.hide() }
         }
@@ -440,6 +509,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     private func process(_ s:Sample,_ t:Double) {
         if air != nil { fly(s,t); return }
+        if talk.released(down:s.held,at:t) { sendTalk() }
         follow(s,t)
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
             // A single spoiled reading is skipped; control stops only when they keep coming.
@@ -457,7 +527,12 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let noise = wizard?.draft.noise ?? profile?.noise ?? 2
         let step = stone ? heading.add(rate:reading.yaw,period:period,noise:noise) : 0
         let setStraight = clutch.swallows(held:reading.held,turned:step,click:reading.click != nil)
-        let longPress = hold.reached(0.6,held:reading.held,turned:clutch.turned,at:t)
+        let own = Bundle.main.bundleIdentifier ?? "pl.servil.palm"
+        let app = NSWorkspace.shared.frontmostApplication
+        let id = app?.bundleIdentifier ?? ""
+        let talks = prefs.context(id,own:own,view3D:view3D).map(prefs.talks) ?? false
+        // Where holding talks, it takes the button itself to be down, so a press let go in time stays a click.
+        let longPress = hold.reached(talks ? Talk.hold : 0.6,held:reading.held,turned:clutch.turned,at:t) && (s.held || !talks)
         var vector = SIMD2<Double>.zero
         var turn = reading.twist
         if let a = profile, valid {
@@ -477,19 +552,17 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
         func wait(_ message:String) {
             if status != message { status = message }
-            outputs.stopVoice(); closeRing(); disarm()
-            if longPress { toast("Menu did not open",message,"exclamationmark.triangle") } // a silent hold looks broken
+            outputs.stopVoice(); cutTalk(); closeRing(); disarm()
+            if longPress { toast(talks ? "Not listening" : "Menu did not open",message,"exclamationmark.triangle") } // a silent hold looks broken
         }
         guard valid else { wait(profile == nil ? "This enclosure needs calibration." : "The sensor has moved in its seat. Set zero or recalibrate."); return }
         guard !paused else { wait("Paused · commands off"); return }
-        let app = NSWorkspace.shared.frontmostApplication
-        let id = app?.bundleIdentifier ?? ""
         guard let current = app?.processIdentifier,
-              let context = prefs.context(id,own:Bundle.main.bundleIdentifier ?? "pl.servil.palm",view3D:view3D),
+              let context = prefs.context(id,own:own,view3D:view3D),
               allows(id) else {
             pid = -1
             if currentTool != "Monitor" {currentTool = "Monitor"}
-            let off = !prefs.desktop && !id.isEmpty && id != Bundle.main.bundleIdentifier && Context.match(id) == .desktop
+            let off = !prefs.desktop && !id.isEmpty && id != own && Context.match(id) == .desktop
             wait(mode == .monitor ? "Monitor only · commands off" : off ? "Control is off in this app. Turn it on under Apps, Desktop." : "Switch to an app you want to control."); return
         }
         let m = prefs.map(context)
@@ -497,17 +570,23 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if pid != current {
             outputs.stopVoice(); closeRing(); announce = true; disarm(); pid = current; currentTool = tool.title
             toast(tool.title,context.title+" · "+tool.hint,tool.icon)
+            cutTalk() // last, so its note is the one that stays
         }
         if radial != nil {
-            // Turning a held stone sets it straight, so it is not a menu gesture.
-            if setStraight || (reading.held && abs(clutch.turned) > 8) { closeRing() }
+            // Turning a held stone sets it straight, so it is not a menu gesture. Nor is talking.
+            if setStraight || (reading.held && abs(clutch.turned) > 8) || (talks && longPress) { closeRing() }
             else { steer(reading,vector,t); return }
         }
         // The menu opens while the button is still down, so the wait can be seen. A hold is meant,
         // so it does not wait for a level stone as the tilt commands do.
-        if longPress && m.press(0.6,lifts:lifts(context)) == .menu {
-            openRing(tool,context:context,app:current,holding:true,at:t); return
+        if longPress {
+            switch m.press(talks ? Talk.hold : 0.6,lifts:lifts(context),talks:talks) {
+            case .menu: openRing(tool,context:context,app:current,holding:true,at:t); return
+            case .talk: startTalk(app:current,at:t); return
+            default: break
+            }
         }
+        if talk.recording { return } // nothing else happens while it listens
         if !arming.armed {
             let neutral = Arming.neutral(vector,turn:turn) && !reading.held && reading.click == nil
             if arming.update(neutral:neutral,at:t) {
@@ -525,10 +604,11 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 detail = "Stone straightened, no command sent."
                 toast("Stone straightened","No command sent","arrow.clockwise")
             } else {
-                switch m.press(duration,lifts:lifts(context)) {
+                switch m.press(duration,lifts:lifts(context),talks:talks) {
                 case .lift: if let a = profile { lift(a,context:context,app:current) }
                 case .menu: openRing(tool,context:context,app:current,holding:false,at:t)
                 case .act: carryOut(m.action,tool:tool,context:context,app:current)
+                case .talk: break // held too long for a click, and not heard as a hold
                 }
             }
             return

@@ -70,15 +70,21 @@ struct Editor:View {
                     }.frame(height:23)
                 }
                 Divider()
+                if choice == .chat && c.prefs.voiceInput == .handy {
+                    Toggle("Hold to talk, let go to send",isOn:Binding(get:{c.prefs.talk == true},set:{c.prefs.talk = $0}))
+                }
                 if c.stone && choice.spatial {
                     Text("PALM D: a click lifts the stone into your hand, a hold opens the menu. The action below is in that menu, on the desk and in the hand.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                } else if c.prefs.talks(choice) {
+                    Text("Hold the button while you speak; PALM presses Return once Handy has typed it. A click opens the menu, and the action below is in it. Leave Handy’s own Auto Submit off.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 } else {
                     Picker("Menu opens on",selection:Binding(get:{m.tapCycles},set:{v in update{$0.tapCycles = v}})) {
                         Text("Click").tag(true); Text("Hold 0.6 s").tag(false)
                     }.pickerStyle(.segmented)
                 }
-                Picker(c.stone && choice.spatial ? "Action" : m.tapCycles ? "Hold does" : "Click does",selection:Binding(get:{m.action},set:{v in update{$0.action = v}})) {
+                Picker(c.prefs.talks(choice) || c.stone && choice.spatial ? "Action" : m.tapCycles ? "Hold does" : "Click does",selection:Binding(get:{m.action},set:{v in update{$0.action = v}})) {
                     ForEach(choice.actions,id:\.self){ a in Text(a.title).tag(a) }
                 }
                 if choice.actions.contains(.dictate) {

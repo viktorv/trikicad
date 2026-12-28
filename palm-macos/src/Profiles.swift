@@ -129,12 +129,14 @@ struct Mapping:Codable {
     var summary:String { tapCycles ? "Click → mode     0.6 s → "+action.title : "Click → "+action.title+"     0.6 s → mode" }
 }
 /// What a press of the button does.
-enum Press { case lift, menu, act }
+enum Press { case lift, menu, act, talk }
 extension Mapping {
     /// Where a click lifts the stone into the hand, every hold opens the menu, which also has
-    /// the profile's action. Elsewhere the profile says which gesture is which.
-    func press(_ duration:Double,lifts:Bool)->Press {
+    /// the profile's action. Where holding talks, a click opens the menu. Elsewhere the profile
+    /// says which gesture is which.
+    func press(_ duration:Double,lifts:Bool,talks:Bool = false)->Press {
         if lifts { return duration < 0.6 ? .lift : .menu }
+        if talks { return duration < Talk.hold ? .menu : .talk }
         return cycle(duration) ? .menu : .act
     }
 }
@@ -211,6 +213,9 @@ struct Preferences:Codable {
     var pushFull:Double { push ?? 4 }
     var voice:VoiceInput?
     var voiceInput:VoiceInput { voice ?? .handy }
+    /// In chat apps, holding the button talks and letting go sends. Only Handy does that.
+    var talk:Bool?
+    func talks(_ c:Context)->Bool { c == .chat && talk == true && voiceInput == .handy }
     func map(_ c:Context)->Mapping {
         if let m = maps[c], m.valid(c) {return m}
         return c.defaults
@@ -242,9 +247,9 @@ enum Feedback:String,Codable,CaseIterable {
 enum Choice:Equatable {
     case tool(Tool), action(Action), enter3D, leave3D
     /// The profile's tools, its action where no gesture of its own reaches it, and the way into
-    /// or out of a 3D Builds view.
-    static func list(_ m:Mapping,lifts:Bool,view:Choice? = nil)->[Choice] {
-        m.tools.map(Choice.tool) + (lifts && m.action != .none ? [.action(m.action)] : []) + (view.map { [$0] } ?? [])
+    /// or out of a 3D Builds view. A button that lifts or talks leaves the action no gesture.
+    static func list(_ m:Mapping,lifts:Bool,talks:Bool = false,view:Choice? = nil)->[Choice] {
+        m.tools.map(Choice.tool) + ((lifts || talks) && m.action != .none ? [.action(m.action)] : []) + (view.map { [$0] } ?? [])
     }
     static func view(in context:Context,app bundle:String)->Choice? {
         if context == .builds { return .leave3D }
@@ -302,5 +307,80 @@ struct Hold {
         guard !spent, time-start >= seconds else { return false }
         spent = true
         return true
+    }
+}
+
+/// Hold the button and talk, let go and the words are sent. Handy is only told to start and to
+/// stop; it then puts the text on the clipboard and pastes it. Once the clipboard has been left
+/// alone for a moment after that, Return can follow.
+struct Talk {
+    /// The button is down this long before PALM listens; shorter is a click.
+    static let hold = 0.4
+    /// Tell Handy, press Return, or give up: Handy pasted nothing.
+    enum Step:Equatable { case toggle, send, nothing }
+    private var since:Double?, up:Double?
+    /// Handy is still to be told to stop.
+    private var stop:(at:Double,send:Bool)?
+    /// Its paste is awaited.
+    private var paste:(from:Double,clipboard:Int,changed:Double?)?
+    /// When a click on "Voice input" left Handy listening.
+    private var clickedOn:Double?
+    var recording:Bool { since != nil }
+    var pending:Bool { stop != nil || paste != nil }
+    /// Handy has been told to listen and not yet to stop.
+    var listening:Bool { since != nil || stop != nil }
+    /// The last words are still on their way. Handy takes no orders while it writes them.
+    func busy(at time:Double)->Bool {
+        stop != nil || paste.map { $0.changed != nil || time-$0.from < 8 } ?? false
+    }
+    mutating func clicked(at time:Double) {
+        if let on = clickedOn, time-on < 120 { clickedOn = nil } else { clickedOn = time }
+    }
+    /// What Handy has to be told, or nil while the last words are still on their way: a second
+    /// start would be lost then, and the stop after it would start Handy instead.
+    mutating func begin(at time:Double)->[Step]? {
+        guard since == nil, !busy(at:time) else { return nil }
+        let on = clickedOn
+        paste = nil; clickedOn = nil; since = time; up = nil
+        if let on, time-on < 120 { return [] } // already listening
+        return [.toggle]
+    }
+    /// Every reading of the button while listening. True once it has been let go.
+    mutating func released(down:Bool,at time:Double)->Bool {
+        guard since != nil else { return false }
+        if down { up = nil; return false }
+        let from = up ?? time
+        up = from
+        guard time-from >= 0.03 else { return false }
+        end(send:true,at:time)
+        return true
+    }
+    /// Stops listening. Without `send` the words stay in the field, and afterwards it drops a send
+    /// that waits.
+    mutating func end(send:Bool,at time:Double) {
+        if let from = since {
+            since = nil
+            stop = (max(time,from+0.5),send) // Handy needs a moment between its two orders
+        } else if !send { stop?.send = false; paste = nil }
+    }
+    /// Run often while `pending`, with the clipboard's change count.
+    mutating func tick(clipboard:Int,at time:Double)->Step? {
+        if let s = stop {
+            guard time >= s.at else { return nil }
+            stop = nil
+            if s.send { paste = (time,clipboard,nil) }
+            return .toggle
+        }
+        guard var p = paste else { return nil }
+        if clipboard != p.clipboard { p.clipboard = clipboard; p.changed = time }
+        paste = p
+        if let changed = p.changed {
+            guard time-changed >= 0.4 else { return nil }
+            paste = nil
+            return .send
+        }
+        guard time-p.from > 30 else { return nil }
+        paste = nil
+        return .nothing
     }
 }
