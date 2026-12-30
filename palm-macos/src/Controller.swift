@@ -238,9 +238,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard p === peripheral else { return }
         guard let s = p.services?.first(where:{$0.uuid == service}) else { stop("Triki service not found"); return }
         p.discoverCharacteristics([input,output,lamp],for:s)
-        let battery = p.services?.first(where:{$0.uuid == power})
-        NSLog("Triki battery service: %@",battery == nil ? "none" : "found")
-        if let battery { p.discoverCharacteristics([powerLevel],for:battery) }
+        if let battery = p.services?.first(where:{$0.uuid == power}) { p.discoverCharacteristics([powerLevel],for:battery) }
     }
     func peripheral(_ p:CBPeripheral,didDiscoverCharacteristicsFor s:CBService,error:Error?) {
         guard p === peripheral else { return }
@@ -267,7 +265,6 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func peripheral(_ p:CBPeripheral,didUpdateValueFor c:CBCharacteristic,error:Error?) {
         if p === peripheral && c.uuid == powerLevel {
             guard let data = c.value, error == nil else { return }
-            NSLog("Triki battery level bytes: %@",data.map { String($0) }.joined(separator:" "))
             battery = Battery.level(data)
             return
         }
