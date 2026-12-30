@@ -4,13 +4,12 @@ PALM 0.2 is a native Swift prototype for using a HOPX Triki as a motion controll
 
 ## What has been tried
 
-PALM is a prototype. Tried with a real Triki: calibration, the stone on the Device tab, the menu at the cursor and starting Handy with a click. Treat everything else as **experimental**, as it has not been confirmed with a real Triki in its present form. That includes:
+PALM is a prototype. Tried with a real Triki: calibration, the stone on the Device tab, the menu at the cursor, starting Handy with a click and the battery level. Treat everything else as **experimental**, as it has not been confirmed with a real Triki in its present form. That includes:
 
 - the stone in the hand, in SolidCraft, Blender, SculptForge and 3D Builds
 - the Blender add-on
 - turning 3D Builds models (an earlier version was tried and has been changed since)
 - hold to talk
-- the battery level
 - voice input in the Claude app, Codex and Claude Code
 - video editors
 
