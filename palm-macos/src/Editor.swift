@@ -38,6 +38,11 @@ struct Editor:View {
                 }.controlSize(.small)
                 Text("Felt only while a finger is on the trackpad.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Toggle("Sound",isOn:Binding(get:{c.prefs.sound == true},set:{c.prefs.sound = $0}))
+                if c.stone {
+                    Divider()
+                    Toggle("Taps on the stone",isOn:Binding(get:{c.prefs.taps != false},set:{c.prefs.taps = $0}))
+                    Text("On the desk: two taps open the menu, three start or stop voice input.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
             }.frame(width:181)
             Divider()
             VStack(alignment:.leading,spacing:11) {

@@ -215,6 +215,8 @@ struct Preferences:Codable {
     var voiceInput:VoiceInput { voice ?? .handy }
     /// In chat apps, holding the button talks and letting go sends. Only Handy does that.
     var talk:Bool?
+    /// Double and triple taps on the stone; on unless switched off.
+    var taps:Bool?
     func talks(_ c:Context)->Bool { c == .chat && talk == true && voiceInput == .handy }
     func map(_ c:Context)->Mapping {
         if let m = maps[c], m.valid(c) {return m}

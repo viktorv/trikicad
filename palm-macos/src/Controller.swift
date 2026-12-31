@@ -101,6 +101,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     /// The menu has gone into a 3D Builds view, in Claude or a browser.
     private var view3D = false
     private var hold = Hold()
+    private var taps = Taps()
     /// Holding the button to talk, and the send that follows.
     private var talk = Talk()
     private var talkApp: pid_t = -1
@@ -147,7 +148,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         announce = true; dropout = Dropout()
         pid = -1; disarm()
         detail = ""
-        motion = Motion(); clutch = Clutch()
+        motion = Motion(); clutch = Clutch(); taps = Taps()
         // On a stone the calibrated flat stays neutral, even if a palm is leaning it right now.
         if stone, wizard == nil, let p = profile { motion.flat = p.normal; motion.reach = p.reach }
         ready = false; axes = .zero; spin = 0; degrees = 0; held = false
@@ -594,6 +595,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func process(_ s:Sample,_ t:Double) {
         if air != nil { fly(s,t); return }
         if talk.released(down:s.held,at:t) { sendTalk() }
+        // Heard on every reading; acted on further down, only where a command could be sent.
+        let heard = taps.add(s,at:t), tapped = stone && prefs.taps != false ? heard : nil
         follow(s,t)
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
             // A single spoiled reading is skipped; control stops only when they keep coming.
@@ -657,6 +660,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             cutTalk() // last, so its note is the one that stays
         }
         if radial != nil {
+            if tapped == 2 { announce = false; closeRing(); return }
             // Turning a held stone sets it straight, so it is not a menu gesture. Nor is talking.
             if setStraight || (reading.held && abs(clutch.turned) > 8) || (talks && longPress) { closeRing() }
             else { steer(reading,vector,t); return }
@@ -680,6 +684,13 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             }
             if !arming.armed {return}
             status = "Control is on."
+        }
+        if let tapped {
+            announce = false
+            // Two taps open the menu, three start or stop voice input.
+            if tapped == 2 { openRing(tool,context:context,app:current,holding:false,at:t) }
+            else { carryOut(.dictate,tool:tool,context:context,app:current) }
+            disarm(); return
         }
         if reading.held { return }
         if let duration = reading.click {
