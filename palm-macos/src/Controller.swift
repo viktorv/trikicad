@@ -596,7 +596,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if air != nil { fly(s,t); return }
         if talk.released(down:s.held,at:t) { sendTalk() }
         // Heard on every reading; acted on further down, only where a command could be sent.
-        let heard = taps.add(s,at:t), tapped = stone && prefs.taps != false ? heard : nil
+        let heard = taps.add(s,every:period), tapped = stone && prefs.taps != false ? heard : nil
         follow(s,t)
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
             // A single spoiled reading is skipped; control stops only when they keep coming.
