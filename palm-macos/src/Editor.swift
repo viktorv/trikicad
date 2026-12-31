@@ -3,7 +3,7 @@ import AppKit
 struct Editor:View {
     @ObservedObject var c:Controller
     /// Catches the keys while a shortcut is being recorded.
-    @State private var monitor:Any?
+    @State private var monitor:Any? = nil
     var choice:Context { c.choice }
     var m:Mapping { c.prefs.map(choice) }
     func update(_ change:(inout Mapping)->Void) {

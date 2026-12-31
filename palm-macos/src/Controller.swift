@@ -133,7 +133,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         outputs.bridge.start()
         NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:nil,queue:.main) { [weak self] _ in
             self?.outputs.stopVoice()
-            if let self, self.talk.listening { self.outputs.stopListening(self.talkInput,key:self.prefs.ownKey) } // nothing must go on listening
+            if let self, self.talk.listening { self.outputs.stopListening(self.talkInput,shortcut:self.prefs.ownKey) } // nothing must go on listening
         }
         wheel.over = { [weak self] item in self?.hover(item) }
         wheel.chosen = { [weak self] item in self?.point(item) }
@@ -435,7 +435,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         talkInput = prefs.voiceInput.resolved(in:bundle(app))
         if trusted { Outputs.askForText(app) }
         if !steps.isEmpty {
-            let result = talkInput != .handy && !trusted ? "Accessibility permission needed" : outputs.toggle(talkInput,key:prefs.ownKey)
+            let result = talkInput != .handy && !trusted ? "Accessibility permission needed" : outputs.toggle(talkInput,shortcut:prefs.ownKey)
             guard result.hasPrefix("Voice input") else {
                 talk = Talk(); detail = result
                 toast(result,"Hold to talk","exclamationmark.triangle")
@@ -469,7 +469,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         // Only counts are read: how often the clipboard changed and how long the text in the field is.
         let field = trusted && talk.pending ? Outputs.typed(talkApp) : nil
         switch talk.tick(clipboard:NSPasteboard.general.changeCount,field:field,at:now) {
-        case .toggle: outputs.stopListening(talkInput,key:prefs.ownKey)
+        case .toggle: outputs.stopListening(talkInput,shortcut:prefs.ownKey)
         case .send:
             let problem:String? = !trusted ? "PALM needs Accessibility to press Return" :
                 NSWorkspace.shared.frontmostApplication?.processIdentifier != talkApp ? "You switched apps" : nil
@@ -503,7 +503,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         // What is there before a dictation stops, to know its words when they arrive.
         let held = outputs.voice.listening, clipboard = NSPasteboard.general.changeCount
         let field = sends ? Outputs.typed(app) : nil
-        let result = allowed ? outputs.action(action,context:context,pid:app,voice:input,key:prefs.ownKey) : "Accessibility permission needed"
+        let result = allowed ? outputs.action(action,context:context,pid:app,voice:input,shortcut:prefs.ownKey) : "Accessibility permission needed"
         if allowed && (result == action.title || result.hasPrefix("Voice input")) {pulse(.action)}
         // Did this press end a dictation? Handy does not say, so its clicks are counted; a hold after a
         // click also goes on with what Handy is already hearing.
