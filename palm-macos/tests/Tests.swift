@@ -84,6 +84,7 @@ import simd
         try menuTests()
         try buildsTests()
         try talkTests()
+        try takeTests()
         try pictureTests()
         try channelTests()
         if CommandLine.arguments.contains("--bridge") {

@@ -111,6 +111,8 @@ struct Tray: View {
     var body:some View {
         Text(c.link)
         if let level = c.battery { Text("Battery \(level) %") }
+        if c.recording { Button("Stop recording") { c.endRecording() } }
+        else { Button("Record taps") { c.recordTaps() }.disabled(!c.live) }
         Text(c.paused ? "Paused" : c.live ? c.currentTool : "PALM")
         Button("Open PALM") {openWindow(id:"main"); NSApp.activate(ignoringOtherApps:true)}
         Button(c.paused ? "Resume":"Pause") {c.paused.toggle()}

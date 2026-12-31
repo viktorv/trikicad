@@ -8,6 +8,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var link = "Not connected"
     /// Triki's battery in percent, if it says.
     @Published var battery:Int?
+    /// The guided recording of the raw sensor, while it runs. No commands are sent meanwhile.
+    @Published private(set) var recording = false
+    private var recorder:Take?
     @Published var active = false
     @Published var live = false
     @Published var ready = false
@@ -186,7 +189,49 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if let manager = central { centralManagerDidUpdateState(manager) }
         else { central = CBCentralManager(delegate:self,queue:.main) }
     }
+    /// Walks through taps, clicks and knocks and saves what the sensor said, to tell them apart.
+    func recordTaps() {
+        guard live, recorder == nil, wizard == nil else { return }
+        zero()
+        recorder = Take(); recording = true
+    }
+    private func capture(_ s:Sample,_ t:Double) {
+        guard let event = recorder?.add(s,at:t) else { return }
+        switch event {
+        case .ready(let i):
+            let step = Take.steps[i]
+            status = "Recording · next: "+step.title
+            hud.show("Next: "+step.title,step.hint,"hourglass",Take.lead)
+        case .go(let i):
+            let step = Take.steps[i]
+            status = "Recording · "+step.title
+            NSSound(named:"Tink")?.play()
+            hud.show(step.title,step.hint,"record.circle",step.seconds)
+        case .done:
+            NSSound(named:"Glass")?.play()
+            endRecording(); zero()
+        }
+    }
+    /// Also when stopped early: what was recorded is kept.
+    func endRecording() {
+        guard let take = recorder else { return }
+        recorder = nil; recording = false
+        let folder = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("PALM/recordings")
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyy-MM-dd-HHmmss"
+        let file = folder.appendingPathComponent("taps-"+stamp.string(from:Date())+".csv")
+        do {
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            try take.csv.write(to:file,atomically:true,encoding:.utf8)
+            detail = "Recording saved: "+file.lastPathComponent
+            hud.show("Recording saved",take.done ? "That is all, thank you" : "Stopped early, what was recorded is kept","checkmark.circle",5)
+        } catch {
+            detail = "Recording not saved: "+error.localizedDescription
+            hud.show("Recording not saved",error.localizedDescription,"exclamationmark.triangle",5)
+        }
+    }
     func stop(_ message: String = "Not connected") {
+        endRecording()
         active = false; central?.stopScan()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
@@ -279,7 +324,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         last = t
         for (i,s) in frames.enumerated() {
             if s.held != lit { light(s.held) }
-            process(s,t-step*Double(frames.count-i-1))
+            let at = t-step*Double(frames.count-i-1)
+            if recorder != nil { capture(s,at); continue } // the sensor as it comes
+            process(s,at)
         }
     }
     /// Commands go to this app: it has a profile and the chosen mode allows it.
