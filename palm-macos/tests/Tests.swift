@@ -81,6 +81,28 @@ import simd
         precondition(Watchdog.lapse(held:false,taken:0,last:0,now:9999) == nil)
         precondition(Watchdog.lapse(held:true,taken:100,last:0,now:117) == nil && Watchdog.lapse(held:true,taken:100,last:0,now:119) != nil)
         precondition(Watchdog.lapse(held:true,taken:100,last:200,now:204) == nil && Watchdog.lapse(held:true,taken:100,last:200,now:206) != nil)
+        // A stone left alone is let go to sleep, and taken back once it has been silent and speaks again.
+        let idle = Sample(gyro:V(1,0,0),acceleration:V(0,0,1),held:false)
+        func lies(_ nap:inout Nap,from:Double,to:Double)->Double? { stride(from:from,through:to,by:1).first { nap.untouched(idle,at:$0) } }
+        var alone = Nap()
+        precondition(lies(&alone,from:0,to:2*Nap.after) == Nap.after)
+        for touch in [Sample(gyro:V(20,0,0),acceleration:V(0,0,1),held:false),Sample(gyro:V(0,0,0),acceleration:V(0,0,1),held:true)] {
+            var used = Nap()
+            precondition(lies(&used,from:0,to:500) == nil && !used.untouched(touch,at:501))
+            precondition(lies(&used,from:502,to:2*Nap.after) == 501+Nap.after,"moving or pressing starts the wait again")
+        }
+        var back = Nap()
+        precondition(lies(&back,from:0,to:300) == nil && lies(&back,from:400,to:400+2*Nap.after) == 400+Nap.after,"a break in the stream starts it again")
+        var nap = Nap()
+        precondition(nap.advertised(at:0) && !nap.asleep,"awake, any Triki is taken")
+        nap.sleep(at:1000)
+        precondition(nap.asleep && (1001...1180).allSatisfy { !nap.advertised(at:Double($0)) },"it still calls after being let go")
+        precondition(nap.advertised(at:1181+Nap.silence) && !nap.asleep,"woken")
+        nap.sleep(at:2000)
+        precondition(nap.advertised(at:2060),"silent since it was let go")
+        nap.sleep(at:3000); nap.wake()
+        precondition(!nap.asleep && nap.advertised(at:3001),"Connect takes it at once")
+        precondition(Hint.detail("Why",icon:"moon.zzz") == "Why")
         // Triki's battery is shown only when it answers with a level.
         precondition(Battery.level(Data([87])) == 87 && Battery.level(Data([100])) == 100 && Battery.level(Data([1])) == 1)
         precondition([Data(),Data([0]),Data([101]),Data([255]),Data([50,0])].allSatisfy { Battery.level($0) == nil },"not a level")

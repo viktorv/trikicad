@@ -38,6 +38,7 @@ struct Editor:View {
                 }.controlSize(.small)
                 Text("Felt only while a finger is on the trackpad.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Toggle("Sound",isOn:Binding(get:{c.prefs.sound == true},set:{c.prefs.sound = $0}))
+                Toggle("Sleep after 10 min idle",isOn:Binding(get:{c.prefs.sleeps != false},set:{c.prefs.sleeps = $0}))
                 if c.stone {
                     Divider()
                     Toggle("Taps on the stone",isOn:Binding(get:{c.prefs.taps != false},set:{c.prefs.taps = $0}))
@@ -121,7 +122,7 @@ struct Tray: View {
         Text(c.paused ? "Paused" : c.live ? c.currentTool : "PALM")
         Button("Open PALM") {openWindow(id:"main"); NSApp.activate(ignoringOtherApps:true)}
         Button(c.paused ? "Resume":"Pause") {c.paused.toggle()}
-        Button(c.active ? (c.live ? "Disconnect":"Stop looking"):"Connect") {if c.active {c.stop()} else {c.connect()}}
+        Button(c.active && !c.asleep ? (c.live ? "Disconnect":"Stop looking"):"Connect") {if c.active && !c.asleep {c.stop()} else {c.connect()}}
         Divider()
         Button("Quit PALM") {c.stop(); NSApp.terminate(nil)}
     }

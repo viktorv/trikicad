@@ -10,7 +10,7 @@ PALM is a prototype. Tried with a real Triki: calibration, the stone on the Devi
 - the Blender add-on
 - turning 3D Builds models (an earlier version was tried and has been changed since)
 - double and triple taps on the stone (worked out from one recording)
-- connecting by itself
+- connecting by itself, and letting Triki sleep and waking it
 - hold to talk
 - voice input in the Claude app, Codex and Claude Code
 - video editors
@@ -29,7 +29,7 @@ bash build.sh
 open PALM.app
 ```
 
-On a PALM D resting on the desk, two taps on the stone open the menu (two more close it) and three start or stop voice input; the Apps tab switches this off. PALM looks for Triki by itself when it opens and after the link drops (press the button if Triki is asleep); Disconnect stops that until you press Connect. Calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting “Agents through MCP”. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
+On a PALM D resting on the desk, two taps on the stone open the menu (two more close it) and three start or stop voice input; the Apps tab switches this off. PALM looks for Triki by itself when it opens and after the link drops (press the button if Triki is asleep); Disconnect stops that until you press Connect. After ten minutes untouched it lets Triki go to sleep to spare the battery; a press of the button wakes it (the Apps tab switches this off). Calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting “Agents through MCP”. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
 
 ## Blender
 

@@ -117,7 +117,7 @@ struct Main: View {
                     Text("Device").tag(false); Text("Apps").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width:178).disabled(c.wizard != nil)
                 Button(c.paused ? "Resume":"Pause") { c.paused.toggle() }.disabled(!c.live || c.wizard != nil)
-                Button(c.active ? (c.live ? "Disconnect":"Stop looking"):"Connect") { if c.active { c.stop() } else { c.connect() } }
+                Button(c.active && !c.asleep ? (c.live ? "Disconnect":"Stop looking"):"Connect") { if c.active && !c.asleep { c.stop() } else { c.connect() } }
                     .buttonStyle(.borderedProminent).tint(sea)
             }.controlSize(.large)
             if c.editing { Editor(c:c) } else { HStack(alignment:.top,spacing:24) {

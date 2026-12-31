@@ -6,6 +6,9 @@ import ApplicationServices
 final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     @Published var editing = false; @Published var index = 0; @Published var choice = Context.desktop
     @Published var link = "Not connected"
+    /// PALM has let Triki go to sleep and waits for it to be woken.
+    @Published private(set) var asleep = false
+    private var nap = Nap()
     /// Triki's battery in percent, if it says.
     @Published var battery:Int?
     /// The guided recording of the raw sensor, while it runs. No commands are sent meanwhile.
@@ -186,7 +189,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     /// Looks for Triki until Disconnect, however often the link drops.
     func connect() {
-        active = true; link = "Checking Bluetooth…"
+        active = true; link = "Checking Bluetooth…"; nap.wake(); asleep = false
         if let manager = central { centralManagerDidUpdateState(manager) }
         else { central = CBCentralManager(delegate:self,queue:.main) }
     }
@@ -233,6 +236,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func stop(_ message: String = "Not connected") {
         active = false; central?.stopScan()
+        nap.wake(); asleep = false
         release()
         link = message; status = "Connect Triki and leave the "+thing+" still for a second."
     }
@@ -244,7 +248,16 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     private func search() {
         guard active, peripheral == nil, let central, central.state == .poweredOn else { return }
-        central.scanForPeripherals(withServices:nil)
+        // Asleep, every advertisement counts: a silence and then a call is Triki waking.
+        central.scanForPeripherals(withServices:nil,options:nap.asleep ? [CBCentralManagerScanOptionAllowDuplicatesKey:true] : nil)
+    }
+    /// Lets Triki sleep, to spare its battery.
+    private func doze() {
+        release()
+        nap.sleep(at:now); asleep = true
+        link = "Triki asleep · press the button to wake it"; status = "Press the button on the "+thing+" to wake it."
+        toast("Triki asleep","Press the button to wake it","moon.zzz")
+        search()
     }
     private func release() {
         endRecording()
@@ -281,6 +294,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func centralManager(_ central:CBCentralManager,didDiscover p:CBPeripheral,advertisementData data:[String:Any],rssi RSSI:NSNumber) {
         guard active, peripheral == nil, [p.name,data[CBAdvertisementDataLocalNameKey] as? String].compactMap({$0}).contains(where:{$0.lowercased().hasPrefix("triki")}) else { return }
+        guard nap.advertised(at:now) else { return } // it was let go and has not slept yet
+        asleep = false
         central.stopScan(); peripheral = p; p.delegate = self
         load(); taken = now; link = "Connecting…"; central.connect(p)
         // In the background macOS may nap an app, and a stalled stream resets the zero.
@@ -342,6 +357,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if s.held != lit { light(s.held) }
             let at = t-step*Double(frames.count-i-1)
             if recorder != nil { capture(s,at); continue } // the sensor as it comes
+            if nap.untouched(s,at:at) && prefs.sleeps != false && wizard == nil { doze(); return }
             process(s,at)
         }
     }

@@ -41,6 +41,32 @@ enum Watchdog {
         return now-last > 5 ? "Connection lost" : nil
     }
 }
+/// Letting Triki sleep: after the stone has lain untouched PALM lets go of it. Triki goes on
+/// advertising for some minutes, so it is taken back only once it has been silent and speaks again,
+/// as it does when the button wakes it.
+struct Nap {
+    static let after = 600.0    // untouched this long, in seconds
+    static let silence = 15.0   // not heard this long, Triki is asleep
+    private(set) var asleep = false
+    private var stirred = 0.0, read = -1e9, heard = 0.0
+
+    /// One reading while connected. True when it is time to let go.
+    mutating func untouched(_ s:Sample,at t:Double)->Bool {
+        if t-read > 5 || s.held || magnitude(s.gyro) > 6 { stirred = t }
+        read = t
+        return t-stirred >= Self.after
+    }
+    mutating func sleep(at t:Double) { asleep = true; heard = t }
+    /// The user asked to connect.
+    mutating func wake() { asleep = false }
+    /// Triki was heard advertising. True if it should be connected to.
+    mutating func advertised(at t:Double)->Bool {
+        let quiet = t-heard > Self.silence
+        heard = t
+        if quiet { asleep = false }
+        return !asleep
+    }
+}
 enum Battery {
     /// nil for what is not a level. A running Triki at zero is a service that measures nothing.
     static func level(_ data: Data) -> Int? {

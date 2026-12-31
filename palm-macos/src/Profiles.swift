@@ -217,6 +217,8 @@ struct Preferences:Codable {
     var talk:Bool?
     /// Double and triple taps on the stone; on unless switched off.
     var taps:Bool?
+    /// Let Triki sleep when the stone lies untouched; on unless switched off.
+    var sleeps:Bool?
     func talks(_ c:Context)->Bool { c == .chat && talk == true && voiceInput == .handy }
     func map(_ c:Context)->Mapping {
         if let m = maps[c], m.valid(c) {return m}
@@ -302,7 +304,7 @@ struct Ring {
 enum Hint {
     /// Kept only for a problem, a wait or an instruction; otherwise the hint stays a small pill.
     static func detail(_ text:String,icon:String)->String? {
-        ["exclamationmark.triangle","scope","hourglass","record.circle","checkmark.circle"].contains(icon) ? text : nil
+        ["exclamationmark.triangle","scope","hourglass","record.circle","checkmark.circle","moon.zzz"].contains(icon) ? text : nil
     }
 }
 /// A button held still: true once, when it has been down this long.
