@@ -6,7 +6,7 @@ private func run(_ talk:inout Talk,from:Double,to:Double,clipboard:Int) -> [(ste
 }
 
 func talkTests() throws {
-    // Holding to talk is off until chosen, and then only for chat apps with Handy.
+    // Holding to talk is off until chosen, and then only for chat apps.
     var prefs = Preferences()
     precondition(!prefs.talks(.chat))
     let saved = try JSONEncoder().encode(prefs)
@@ -16,7 +16,9 @@ func talkTests() throws {
     prefs.talk = true
     precondition(Context.allCases.filter(prefs.talks) == [.chat])
     prefs.voice = .claude
-    precondition(!prefs.talks(.chat),"only Handy is told to stop and then types the words")
+    precondition(prefs.talks(.chat),"an app's own key is held and let go just the same")
+    prefs.voice = .claudeCode
+    precondition(!prefs.talks(.chat))
 
     // With it on, a hold talks and a click opens the menu, which keeps "Voice input".
     let chat = Context.chat.defaults
@@ -89,4 +91,25 @@ func talkTests() throws {
     talk.end(send:false,at:24); _ = run(&talk,from:24,to:25,clipboard:1)
     talk.clicked(at:30)
     precondition(talk.begin(at:200) == [.toggle],"a click long ago")
+
+    // A dictation that was not held: once it is told to stop, Return waits for the words to arrive,
+    // in Handy's clipboard or in the app's own text field.
+    talk = Talk()
+    precondition(!talk.clicked(at:0) && talk.clicked(at:5),"the second click ends it")
+    talk.ended(clipboard:1,field:20,at:5)
+    precondition(talk.pending && talk.busy(at:5.1))
+    func watch(_ talk:inout Talk,from:Double,to:Double,field:Int?) -> [(step:Talk.Step,at:Double)] {
+        stride(from:from,to:to,by:0.05).compactMap { time in talk.tick(clipboard:1,field:field,at:time).map { ($0,time) } }
+    }
+    precondition(watch(&talk,from:5,to:7,field:20).isEmpty,"nothing has arrived")
+    precondition(watch(&talk,from:7,to:7.1,field:0).isEmpty,"a placeholder went away, which is not text arriving")
+    precondition(watch(&talk,from:7.1,to:7.5,field:30).isEmpty && watch(&talk,from:7.5,to:8,field:44).isEmpty,"the words are still coming")
+    let sent = watch(&talk,from:8,to:10,field:44)
+    precondition(sent.map(\.step) == [.send] && sent[0].at > 8.2 && !talk.pending,"\(sent)")
+    // An app that does not say what is typed: nothing is sent on a guess.
+    talk.ended(clipboard:1,field:nil,at:20)
+    precondition(watch(&talk,from:20,to:49,field:nil).isEmpty && watch(&talk,from:50,to:51,field:nil).map(\.step) == [.nothing])
+    // A field first read late is only a starting point.
+    talk.ended(clipboard:1,field:nil,at:60)
+    precondition(watch(&talk,from:60,to:63,field:12).isEmpty && talk.pending)
 }

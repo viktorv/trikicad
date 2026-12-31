@@ -123,13 +123,38 @@ final class Outputs {
     var viewScroll = ViewScroll()
     func reset() { pointer = Pointer(); jog = Jog(); wheel = 0; remainder = .zero; lastTurn = -10; viewScroll = ViewScroll() }
     /// Starts or stops the chosen voice input.
-    func dictate(_ input:VoiceInput) -> String {
+    func dictate(_ input:VoiceInput,shortcut:Shortcut?) -> String {
         let now = ProcessInfo.processInfo.systemUptime
         guard now-lastVoice > 0.55 else { return "Wait half a second" }
         lastVoice = now
-        press(voice.toggle(input,at:now))
+        return toggle(input,shortcut:shortcut)
+    }
+    /// Without the guard against a double click, for holding to talk, which keeps its own time.
+    func toggle(_ input:VoiceInput,shortcut:Shortcut?) -> String {
+        if input == .own && shortcut == nil { return "Record your shortcut under Apps" }
+        press(voice.toggle(input,key:shortcut,at:ProcessInfo.processInfo.systemUptime))
         if input == .handy { return handy() }
         return input == .claudeCode ? "Voice input toggled" : voice.listening ? "Voice input on" : "Voice input off"
+    }
+    /// Tells the app that was held to talk to stop. A key already let go is not pressed again.
+    func stopListening(_ input:VoiceInput,shortcut:Shortcut?) {
+        if input == .handy { _ = handy() }
+        else if voice.listening { _ = toggle(input,shortcut:shortcut) }
+    }
+    /// How much is typed in the app's text field, where the app says. Only the length is kept.
+    static func typed(_ pid:pid_t) -> Int? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.2)
+        var element:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app,kAXFocusedUIElementAttribute as CFString,&element) == .success,
+              let element, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
+        var value:CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element as! AXUIElement,kAXValueAttribute as CFString,&value) == .success else { return nil }
+        return (value as? String)?.utf16.count
+    }
+    /// Electron apps, as Codex and Claude are, tell what is in their fields only once asked.
+    static func askForText(_ pid:pid_t) {
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid),"AXManualAccessibility" as CFString,kCFBooleanTrue)
     }
     /// Lets go of a key still held for voice input.
     func stopVoice() { press(voice.release()) }
@@ -235,7 +260,7 @@ final class Outputs {
         setPan(false)
         bridge.send(["t":"axis","x":points.x,"y":points.y],to:app(context))
     }
-    func action(_ action:Action,context:Context,pid:pid_t,voice input:VoiceInput)->String {
+    func action(_ action:Action,context:Context,pid:pid_t,voice input:VoiceInput,shortcut:Shortcut?)->String {
         switch action {
         case .none:break
         case .click:
@@ -246,7 +271,7 @@ final class Outputs {
                 e?.post(tap:.cghidEventTap)
             }
         case .fit:bridge.send(["t":"view","name":"fit"],to:app(context))
-        case .dictate:return dictate(input)
+        case .dictate:return dictate(input,shortcut:shortcut)
         case .play:key(49,pid:pid)
         case .cut:key(40,pid:pid,flags:.maskCommand)
         case .next:key(124,pid:pid)

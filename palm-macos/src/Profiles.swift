@@ -142,12 +142,14 @@ extension Mapping {
 }
 /// What a click of "Voice input" starts.
 enum VoiceInput:String,Codable,CaseIterable {
-    case handy, claude, codex, claudeCode
+    case handy, app, claude, codex, own, claudeCode
     var title:String {
         switch self {
         case .handy:return "Handy"
+        case .app:return "Each app’s own key"
         case .claude:return "Claude app"
         case .codex:return "Codex app"
+        case .own:return "My own shortcut"
         case .claudeCode:return "Claude Code"
         }
     }
@@ -155,49 +157,80 @@ enum VoiceInput:String,Codable,CaseIterable {
     var note:String {
         switch self {
         case .handy:return "Handy has to be running."
+        case .app:return "Codex and ChatGPT get Control-Shift-D, Claude gets Right ⌘ (turn on Settings, Desktop app, Quick write, Dictate anywhere), other apps get Handy."
         case .claude:return "In Claude turn on Settings, Desktop app, Quick write, Dictate anywhere. PALM holds Right ⌘ from one click to the next."
-        case .codex:return "PALM holds Control-M, Codex's dictation key, from one click to the next. Check the key in Codex, Settings, Keyboard Shortcuts."
+        case .codex:return "PALM holds Control-Shift-D, Codex's dictation key, from one click to the next. Check the key in Codex, Settings, Keyboard Shortcuts."
+        case .own:return "Record the keys as your app has them set."
         case .claudeCode:return "In Claude Code type /voice tap once. PALM taps Space to start and to send. Terminals then count as chat apps."
         }
+    }
+    /// The input to use in this app.
+    func resolved(in bundle:String)->VoiceInput {
+        guard self == .app else { return self }
+        let id = bundle.lowercased()
+        if id.hasPrefix("com.openai.") { return .codex }
+        if id.hasPrefix("com.anthropic.") { return .claude }
+        return .handy
     }
     static let terminals:Set<String> = ["com.apple.terminal","com.googlecode.iterm2","com.mitchellh.ghostty","dev.warp.warp-stable","net.kovidgoyal.kitty","com.github.wez.wezterm"]
 }
 struct KeyStroke:Equatable {
-    static let control:UInt64 = 0x40000, command:UInt64 = 0x100000
+    static let shift:UInt64 = 0x20000, control:UInt64 = 0x40000, option:UInt64 = 0x80000, command:UInt64 = 0x100000
     let code:UInt16, down:Bool, flags:UInt64
     init(_ code:UInt16,down:Bool,_ flags:UInt64 = 0) { self.code = code; self.down = down; self.flags = flags }
 }
+/// A dictation shortcut: a key with its modifiers, held while speaking or pressed to start and stop.
+struct Shortcut:Codable,Equatable {
+    var code:UInt16, flags:UInt64, hold:Bool, name:String
+    static let codex = Shortcut(code:2,flags:KeyStroke.control|KeyStroke.shift,hold:true,name:"⌃⇧D")
+    /// The modifiers in the order macOS writes them, with their keys.
+    static let modifiers:[(flag:UInt64,key:UInt16,sign:String)] = [(KeyStroke.control,59,"⌃"),(KeyStroke.option,58,"⌥"),(KeyStroke.shift,56,"⇧"),(KeyStroke.command,55,"⌘")]
+    /// The modifiers go down first, then the key.
+    var down:[KeyStroke] {
+        var held:UInt64 = 0, keys = [KeyStroke]()
+        for m in Self.modifiers where flags & m.flag != 0 { held |= m.flag; keys.append(KeyStroke(m.key,down:true,held)) }
+        return keys+[KeyStroke(code,down:true,held)]
+    }
+}
 /// The keys that start and stop voice input with one button.
 struct Voice {
-    private var held:(input:VoiceInput,since:Double)?
-    /// A key is being held down for an app that listens while it is.
-    var listening:Bool { held != nil }
-    private static func keys(_ input:VoiceInput) -> [KeyStroke] {
+    private var on:(input:VoiceInput,keys:[KeyStroke],hold:Bool,since:Double)?
+    /// An app is listening on PALM's say: its key is held, or was pressed to start.
+    var listening:Bool { on != nil }
+    private static func press(_ input:VoiceInput,_ own:Shortcut?) -> (keys:[KeyStroke],hold:Bool)? {
         switch input {
-        case .handy:return [] // told by its own command line
-        case .claude:return [KeyStroke(54,down:true,KeyStroke.command)] // Right Command
-        case .codex:return [KeyStroke(59,down:true,KeyStroke.control),KeyStroke(46,down:true,KeyStroke.control)] // Control-M
-        case .claudeCode:return [KeyStroke(49,down:true),KeyStroke(49,down:false)] // a tap of Space
+        case .handy,.app:return nil // told by its own command line, or not yet resolved
+        case .claude:return ([KeyStroke(54,down:true,KeyStroke.command)],true) // Right Command
+        case .codex:return (Shortcut.codex.down,true)
+        case .own:return own.map { ($0.down,$0.hold) }
+        case .claudeCode:return ([KeyStroke(49,down:true)],false) // a tap of Space
         }
     }
-    /// One press of the button.
-    mutating func toggle(_ input:VoiceInput,at time:Double) -> [KeyStroke] {
-        let was = held?.input
-        let ups = release()
-        if was == input { return ups }
-        if input == .claude || input == .codex { held = (input,time) }
-        return ups+Self.keys(input)
-    }
-    /// Lets go of what is held, the last key first.
-    mutating func release() -> [KeyStroke] {
-        guard let input = held?.input else { return [] }
-        held = nil
-        let keys = Self.keys(input).reversed()
+    /// Lets go, the last key first.
+    private static func up(_ down:[KeyStroke]) -> [KeyStroke] {
+        let keys = down.reversed()
         return keys.enumerated().map { i,key in KeyStroke(key.code,down:false,i == keys.count-1 ? 0 : key.flags) }
+    }
+    /// One press of the button. `key` is the shortcut recorded for `.own`.
+    mutating func toggle(_ input:VoiceInput,key:Shortcut? = nil,at time:Double) -> [KeyStroke] {
+        if let was = on, was.input == input {
+            on = nil
+            return was.hold ? Self.up(was.keys) : was.keys+Self.up(was.keys)
+        }
+        let ups = release() // another input took over
+        guard let press = Self.press(input,key) else { return ups }
+        if input != .claudeCode { on = (input,press.keys,press.hold,time) }
+        return ups+press.keys+(press.hold ? [] : Self.up(press.keys))
+    }
+    /// Lets go of what is held. A key that starts by a press is not pressed again, wherever it would land.
+    mutating func release() -> [KeyStroke] {
+        guard let was = on else { return [] }
+        on = nil
+        return was.hold ? Self.up(was.keys) : []
     }
     /// A key is not left down for more than two minutes.
     mutating func expired(at time:Double) -> [KeyStroke] {
-        guard let since = held?.since, time-since > 120 else { return [] }
+        guard let since = on?.since, time-since > 120 else { return [] }
         return release()
     }
 }
@@ -213,9 +246,17 @@ struct Preferences:Codable {
     var pushFull:Double { push ?? 4 }
     var voice:VoiceInput?
     var voiceInput:VoiceInput { voice ?? .handy }
-    /// In chat apps, holding the button talks and letting go sends. Only Handy does that.
+    /// In chat apps, holding the button talks and letting go sends.
     var talk:Bool?
-    func talks(_ c:Context)->Bool { c == .chat && talk == true && voiceInput == .handy }
+    /// Double and triple taps on the stone; on unless switched off.
+    var taps:Bool?
+    /// Let Triki sleep when the stone lies untouched; on unless switched off.
+    var sleeps:Bool?
+    /// The shortcut recorded for one's own dictation key.
+    var ownKey:Shortcut?
+    /// Return follows a finished dictation in chat apps; on unless switched off.
+    var autoSend:Bool?
+    func talks(_ c:Context)->Bool { c == .chat && talk == true && voiceInput != .claudeCode } // Claude Code sends by itself
     func map(_ c:Context)->Mapping {
         if let m = maps[c], m.valid(c) {return m}
         return c.defaults
@@ -296,6 +337,13 @@ struct Ring {
         pick = (Int((turns*Double(count)).rounded())+count) % count
     }
 }
+/// What the hint on screen says besides its title.
+enum Hint {
+    /// Kept only for a problem, a wait or an instruction; otherwise the hint stays a small pill.
+    static func detail(_ text:String,icon:String)->String? {
+        ["exclamationmark.triangle","scope","hourglass","record.circle","checkmark.circle","moon.zzz"].contains(icon) ? text : nil
+    }
+}
 /// A button held still: true once, when it has been down this long.
 struct Hold {
     private var since:Double?, spent = false
@@ -321,8 +369,8 @@ struct Talk {
     private var since:Double?, up:Double?
     /// Handy is still to be told to stop.
     private var stop:(at:Double,send:Bool)?
-    /// Its paste is awaited.
-    private var paste:(from:Double,clipboard:Int,changed:Double?)?
+    /// The words are awaited: pasted from the clipboard, or typed into the app's text field.
+    private var paste:(from:Double,clipboard:Int,field:Int?,changed:Double?,still:Double)?
     /// When a click on "Voice input" left Handy listening.
     private var clickedOn:Double?
     var recording:Bool { since != nil }
@@ -333,9 +381,15 @@ struct Talk {
     func busy(at time:Double)->Bool {
         stop != nil || paste.map { $0.changed != nil || time-$0.from < 8 } ?? false
     }
-    mutating func clicked(at time:Double) {
-        if let on = clickedOn, time-on < 120 { clickedOn = nil } else { clickedOn = time }
+    @discardableResult
+    mutating func clicked(at time:Double)->Bool {
+        if let on = clickedOn, time-on < 120 { clickedOn = nil; return true }
+        clickedOn = time
+        return false
     }
+    /// A dictation that was not held has been told to stop: Return waits for its words. `field` is
+    /// how much is typed in the app's text field, where the app says.
+    mutating func ended(clipboard:Int,field:Int?,at time:Double) { clickedOn = nil; paste = (time,clipboard,field,nil,0.4) }
     /// What Handy has to be told, or nil while the last words are still on their way: a second
     /// start would be lost then, and the stop after it would start Handy instead.
     mutating func begin(at time:Double)->[Step]? {
@@ -364,18 +418,23 @@ struct Talk {
         } else if !send { stop?.send = false; paste = nil }
     }
     /// Run often while `pending`, with the clipboard's change count.
-    mutating func tick(clipboard:Int,at time:Double)->Step? {
+    mutating func tick(clipboard:Int,field:Int? = nil,at time:Double)->Step? {
         if let s = stop {
             guard time >= s.at else { return nil }
             stop = nil
-            if s.send { paste = (time,clipboard,nil) }
+            if s.send { paste = (time,clipboard,field,nil,0.4) }
             return .toggle
         }
         guard var p = paste else { return nil }
         if clipboard != p.clipboard { p.clipboard = clipboard; p.changed = time }
+        // A field that grows is being written in; it may come in pieces.
+        if let field {
+            if let old = p.field, field > old { p.changed = time; p.still = 0.8 }
+            p.field = field
+        }
         paste = p
         if let changed = p.changed {
-            guard time-changed >= 0.4 else { return nil }
+            guard time-changed >= p.still else { return nil }
             paste = nil
             return .send
         }

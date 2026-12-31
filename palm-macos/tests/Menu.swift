@@ -55,12 +55,30 @@ func menuTests() throws {
     precondition(voice.toggle(.handy,at:0).isEmpty && !voice.listening,"Handy is told by its own command")
     precondition(voice.toggle(.claude,at:0) == [KeyStroke(54,down:true,KeyStroke.command)] && voice.listening)
     precondition(voice.toggle(.claude,at:1) == [KeyStroke(54,down:false)] && !voice.listening)
-    precondition(voice.toggle(.codex,at:2) == [KeyStroke(59,down:true,KeyStroke.control),KeyStroke(46,down:true,KeyStroke.control)])
-    precondition(voice.release() == [KeyStroke(46,down:false,KeyStroke.control),KeyStroke(59,down:false)] && voice.release().isEmpty)
+    // Codex's own dictation key is Control-Shift-D.
+    let control = KeyStroke.control, both = KeyStroke.control|KeyStroke.shift
+    precondition(voice.toggle(.codex,at:2) == [KeyStroke(59,down:true,control),KeyStroke(56,down:true,both),KeyStroke(2,down:true,both)])
+    precondition(voice.release() == [KeyStroke(2,down:false,both),KeyStroke(56,down:false,both),KeyStroke(59,down:false)] && voice.release().isEmpty)
     precondition(voice.toggle(.claudeCode,at:3) == [KeyStroke(49,down:true),KeyStroke(49,down:false)] && !voice.listening)
     _ = voice.toggle(.claude,at:10)
     precondition(voice.toggle(.codex,at:11).first == KeyStroke(54,down:false),"another input took over with a key still down")
-    precondition(voice.expired(at:100).isEmpty && voice.expired(at:132).count == 2 && !voice.listening,"a key forgotten down")
+    precondition(voice.expired(at:100).isEmpty && voice.expired(at:132).count == 3 && !voice.listening,"a key forgotten down")
+    // A shortcut of one's own: held while speaking, or pressed to start and again to stop.
+    let option = KeyStroke.option
+    let held = Shortcut(code:49,flags:option,hold:true,name:"⌥Space")
+    precondition(voice.toggle(.own,key:held,at:200) == [KeyStroke(58,down:true,option),KeyStroke(49,down:true,option)] && voice.listening)
+    precondition(voice.toggle(.own,key:held,at:201) == [KeyStroke(49,down:false,option),KeyStroke(58,down:false)] && !voice.listening)
+    let pressed = Shortcut(code:96,flags:0,hold:false,name:"F5"), tap = [KeyStroke(96,down:true),KeyStroke(96,down:false)]
+    precondition(voice.toggle(.own,key:pressed,at:300) == tap && voice.listening)
+    precondition(voice.toggle(.own,key:pressed,at:301) == tap && !voice.listening)
+    _ = voice.toggle(.own,key:pressed,at:400)
+    precondition(voice.release().isEmpty && !voice.listening,"a press key is not pressed again into another app")
+    precondition(voice.toggle(.own,key:nil,at:500).isEmpty && !voice.listening,"no key chosen yet")
+
+    // "Each app's own key" means Codex's in Codex and ChatGPT, Claude's in Claude, and Handy elsewhere.
+    precondition(VoiceInput.app.resolved(in:"com.openai.codex") == .codex && VoiceInput.app.resolved(in:"com.openai.chatgpt") == .codex)
+    precondition(VoiceInput.app.resolved(in:"com.anthropic.claudefordesktop") == .claude && VoiceInput.app.resolved(in:"com.google.Chrome") == .handy)
+    precondition(VoiceInput.claude.resolved(in:"com.openai.codex") == .claude)
     var chosen = Preferences()
     precondition(chosen.voiceInput == .handy && chosen.context("com.apple.Terminal",own:"x") == nil)
     chosen.voice = .claudeCode // Claude Code lives in a terminal

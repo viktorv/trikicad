@@ -1,6 +1,9 @@
 import SwiftUI
+import AppKit
 struct Editor:View {
     @ObservedObject var c:Controller
+    /// Catches the keys while a shortcut is being recorded.
+    @State private var monitor:Any? = nil
     var choice:Context { c.choice }
     var m:Mapping { c.prefs.map(choice) }
     func update(_ change:(inout Mapping)->Void) {
@@ -9,7 +12,7 @@ struct Editor:View {
     }
     var body:some View {
         HStack(alignment:.top,spacing:22) {
-            VStack(alignment:.leading,spacing:5) {
+            ScrollView { VStack(alignment:.leading,spacing:5) {
                 Text("APPS").font(.caption.bold()).tracking(1).foregroundStyle(.secondary).padding(.bottom,5)
                 ForEach(Context.allCases,id:\.self) { item in
                     Button {c.choice = item; c.index = 0} label:{
@@ -21,7 +24,7 @@ struct Editor:View {
                     }.buttonStyle(.plain)
                 }
                 Divider()
-                Toggle("Hints at the cursor",isOn:$c.prefs.hud)
+                Toggle("Hints on screen",isOn:$c.prefs.hud)
                 HStack {Slider(value:$c.prefs.dwell,in:0.6...3,step:0.1);Text(String(format:"%.1f s",c.prefs.dwell))}
                 Text("Dead zone · "+String(format:"%.1f°",c.prefs.dead)).font(.callout)
                 Slider(value:$c.prefs.dead,in:0.5...4,step:0.25)
@@ -38,9 +41,10 @@ struct Editor:View {
                 }.controlSize(.small)
                 Text("Felt only while a finger is on the trackpad.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Toggle("Sound",isOn:Binding(get:{c.prefs.sound == true},set:{c.prefs.sound = $0}))
-            }.frame(width:181)
+            }.frame(width:181) }.frame(width:181)
             Divider()
-            VStack(alignment:.leading,spacing:11) {
+            // Each column scrolls: what is longer than the window must not spill over the header.
+            ScrollView { VStack(alignment:.leading,spacing:11) {
                 HStack {
                     Text(choice.title).font(.title2.bold());Spacer()
                     Button("Reset") { c.prefs.maps[choice] = nil; c.index = 0 }
@@ -70,14 +74,15 @@ struct Editor:View {
                     }.frame(height:23)
                 }
                 Divider()
-                if choice == .chat && c.prefs.voiceInput == .handy {
+                if choice == .chat && c.prefs.voiceInput != .claudeCode {
+                    Toggle("Send when dictation ends",isOn:Binding(get:{c.prefs.autoSend != false},set:{c.prefs.autoSend = $0}))
                     Toggle("Hold to talk, let go to send",isOn:Binding(get:{c.prefs.talk == true},set:{c.prefs.talk = $0}))
                 }
                 if c.stone && choice.spatial {
                     Text("PALM D: a click lifts the stone into your hand, a hold opens the menu. The action below is in that menu, on the desk and in the hand.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 } else if c.prefs.talks(choice) {
-                    Text("Hold the button while you speak; PALM presses Return once Handy has typed it. A click opens the menu, and the action below is in it. Leave Handy’s own Auto Submit off.")
+                    Text("Hold the button while you speak; PALM presses Return once the words are in. A click opens the menu, and the action below is in it. With Handy, leave its own Auto Submit off.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 } else {
                     Picker("Menu opens on",selection:Binding(get:{m.tapCycles},set:{v in update{$0.tapCycles = v}})) {
@@ -92,6 +97,13 @@ struct Editor:View {
                         ForEach(VoiceInput.allCases,id:\.self) { v in Text(v.title).tag(v) }
                     }
                     Text(c.prefs.voiceInput.note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    if c.prefs.voiceInput == .own {
+                        HStack {
+                            Button(monitor == nil ? "Record shortcut" : "Press the keys…") { listenForShortcut() }
+                            Text(c.prefs.ownKey?.name ?? "none yet").font(.body.monospaced())
+                        }
+                        Toggle("Held down while I speak",isOn:Binding(get:{c.prefs.ownKey?.hold ?? true},set:{c.prefs.ownKey?.hold = $0})).disabled(c.prefs.ownKey == nil)
+                    }
                 }
                 HStack {
                     Text("Speed"); Slider(value:Binding(get:{m.speed},set:{v in update{$0.speed = v}}),in:0.25...2,step:0.05)
@@ -101,8 +113,28 @@ struct Editor:View {
                 Button { c.previewRing(choice) } label:{Label("Show menu",systemImage:"circle.grid.cross")}
                     .buttonStyle(.borderedProminent).tint(sea).controlSize(.large)
                 Text("Try it without Triki: the menu shows at the cursor for three seconds.").font(.callout).foregroundStyle(.secondary)
-            }.frame(width:430)
-        }.frame(height:580).tint(sea)
+            }.frame(width:430) }.frame(width:430)
+        }.frame(height:580).tint(sea).onDisappear { stopListening() }
+    }
+    /// The next keys pressed in this window become the dictation shortcut; Escape keeps the old one.
+    private func listenForShortcut() {
+        stopListening()
+        monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { event in
+            if event.keyCode != 53 {
+                var flags:UInt64 = 0
+                for (modifier,flag) in [(NSEvent.ModifierFlags.control,KeyStroke.control),(.option,KeyStroke.option),(.shift,KeyStroke.shift),(.command,KeyStroke.command)] where event.modifierFlags.contains(modifier) { flags |= flag }
+                let signs = Shortcut.modifiers.filter { flags & $0.flag != 0 }.map(\.sign).joined()
+                let named:[UInt16:String] = [49:"Space",36:"Return",48:"Tab",51:"Delete",122:"F1",120:"F2",99:"F3",118:"F4",96:"F5",97:"F6",98:"F7",100:"F8",101:"F9",109:"F10",103:"F11",111:"F12"]
+                let key = named[event.keyCode] ?? (event.charactersIgnoringModifiers ?? "?").uppercased()
+                c.prefs.ownKey = Shortcut(code:event.keyCode,flags:flags,hold:c.prefs.ownKey?.hold ?? true,name:signs+key)
+            }
+            stopListening()
+            return nil
+        }
+    }
+    private func stopListening() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
     }
 }
 struct Tray: View {
@@ -110,10 +142,13 @@ struct Tray: View {
     @Environment(\.openWindow) var openWindow
     var body:some View {
         Text(c.link)
+        if let level = c.battery { Text("Battery \(level) %") }
+        if c.recording { Button("Stop recording") { c.endRecording() } }
+        else { Button("Record taps") { c.recordTaps() }.disabled(!c.live) }
         Text(c.paused ? "Paused" : c.live ? c.currentTool : "PALM")
         Button("Open PALM") {openWindow(id:"main"); NSApp.activate(ignoringOtherApps:true)}
         Button(c.paused ? "Resume":"Pause") {c.paused.toggle()}
-        Button(c.active ? "Disconnect":"Connect") {if c.active {c.stop()} else {c.connect()}}
+        Button(c.active && !c.asleep ? (c.live ? "Disconnect":"Stop looking"):"Connect") {if c.active && !c.asleep {c.stop()} else {c.connect()}}
         Divider()
         Button("Quit PALM") {c.stop(); NSApp.terminate(nil)}
     }

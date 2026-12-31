@@ -4,13 +4,14 @@ PALM 0.2 is a native Swift prototype for using a HOPX Triki as a motion controll
 
 ## What has been tried
 
-PALM is a prototype. Tried with a real Triki: calibration, the stone on the Device tab, the menu at the cursor and starting Handy with a click. Treat everything else as **experimental**, as it has not been confirmed with a real Triki in its present form. That includes:
+PALM is a prototype. Tried with a real Triki: calibration, the stone on the Device tab, the menu at the cursor, starting Handy with a click, hold to talk with Handy, connecting by itself and the battery level. Treat everything else as **experimental**, as it has not been confirmed with a real Triki in its present form. That includes:
 
 - the stone in the hand, in SolidCraft, Blender, SculptForge and 3D Builds
 - the Blender add-on
 - turning 3D Builds models (an earlier version was tried and has been changed since)
-- hold to talk
-- voice input in the Claude app, Codex and Claude Code
+- double and triple taps on the stone (worked out from one recording)
+- letting Triki sleep and waking it
+- voice input in the Claude app, Codex, Claude Code and a shortcut of your own, and Return after a dictation that was not held
 - video editors
 
 ## Requirements
@@ -27,7 +28,7 @@ bash build.sh
 open PALM.app
 ```
 
-Press Connect, then calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting “Agents through MCP”. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
+On a PALM D resting on the desk, two taps take the stone into your hand (in the 3D apps) and three start or stop voice input; set the stone down and tap twice to put it back. The Device tab switches taps off and shows how many the stone felt. PALM looks for Triki by itself when it opens and after the link drops (press the button if Triki is asleep); Disconnect stops that until you press Connect. After ten minutes untouched it lets Triki go to sleep to spare the battery; a press of the button wakes it (the Device tab switches this off). Calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting “Agents through MCP”. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
 
 ## Blender
 
@@ -46,13 +47,19 @@ In the hand the model goes over with the stone, so turning the stone upside down
 The action “Voice input” starts with one click and stops with the next. Pick what it starts under Apps, in the Chat apps or Desktop profile:
 
 - **Handy** (default): Handy has to be running.
+- **Each app’s own key**: Control-Shift-D in Codex and ChatGPT, Right ⌘ in Claude (set up as below), Handy elsewhere.
 - **Claude app**: turn on Settings, Desktop app, Quick write, “Dictate anywhere”. PALM holds Right ⌘ from one click to the next.
-- **Codex app**: PALM holds Control-M from one click to the next. If Codex uses another dictation key, set Control-M in Codex, Settings, Keyboard Shortcuts.
+- **Codex app**: PALM holds Control-Shift-D from one click to the next. Check the key in Codex, Settings, Keyboard Shortcuts.
+- **My own shortcut**: press “Record shortcut” and the keys, and say whether they are held while you speak or pressed to start and to stop.
 - **Claude Code**: type `/voice tap` once. PALM taps Space to start and to send, and terminals count as chat apps.
 
-**Hold to talk, let go to send** (Apps, Chat apps, with Handy; off until you tick it): hold the button while you speak and let go. PALM tells Handy to start and to stop, waits for Handy to paste the text, then presses Return. A click opens the menu, where “Voice input” still dictates without sending. It needs Accessibility permission, Handy pasting through the clipboard (its default) and Handy’s Auto Submit off. It does not send if you switch apps meanwhile, or if the Triki drops while you speak; then the text stays in the field. Terminals are not included: Return would run what was said as a command.
+**Send when dictation ends** (Apps, Chat apps; on until you untick it): once dictation is stopped with a click, the menu or three taps, PALM waits for the words to arrive and presses Return. It knows they have arrived from Handy’s paste, or from the app’s text field growing longer (it reads only the length, and asks Electron apps to tell it). Where it sees neither, it does not send and says so.
 
-A held key is let go when you switch apps, pause or lose the Triki, and after two minutes at the latest. All but Handy need Accessibility permission. The three key-based choices have not been tried with the apps yet.
+**Hold to talk, let go to send** (Apps, Chat apps; off until you tick it): hold the button while you speak and let go. PALM starts and stops the dictation and presses Return the same way. A click opens the menu. It needs Accessibility permission, and with Handy, pasting through the clipboard (its default) and its Auto Submit off.
+
+Neither sends if you switch apps meanwhile; a dictation cut off by a lost Triki stays in the field. Terminals are not included: Return would run what was said as a command.
+
+A held key is let go when you switch apps, pause or lose the Triki, and after two minutes at the latest. All but Handy need Accessibility permission. The key-based choices have not been tried with the apps yet.
 
 ## Menu at the cursor
 
@@ -61,6 +68,8 @@ Where the profile says to switch tools, a ring of them opens around the cursor. 
 The cursor, scrolling and clicks need Accessibility permission. With an ad-hoc signature, a rebuild loses it: remove PALM from that list and add it again. To keep it, create a self-signed code-signing certificate named “PALM Local” (Keychain Access, Certificate Assistant); `build.sh` then signs with it. Outside SolidCraft, Blender, SculptForge, video editors and chats, control is off until you turn it on under Apps, Desktop.
 
 Triki's green light is switched on by the app while the button is down.
+
+The window and the menu bar menu show Triki's battery level when Triki reports one over Bluetooth. A coin cell holds its voltage for long and drops near the end, so read the figure as rough.
 
 Turning zooms while orbiting and while panning. After a click, control resumes as soon as the stone is level, without a message about it.
 

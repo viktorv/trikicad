@@ -53,6 +53,11 @@ struct Dial: View {
             ZStack {
                 if c.stone {
                     StonePicture(pose:c.shown).opacity(c.shown == nil ? 0.45 : 1)
+                    if c.felt > 0 {
+                        Text(c.felt == 1 ? "1 tap" : "\(c.felt) taps").font(.title3.bold())
+                            .padding(.horizontal,14).padding(.vertical,6).background(foam.opacity(0.25),in:Capsule())
+                            .frame(maxHeight:.infinity,alignment:.bottom)
+                    }
                     if simd_length(c.axes) > 0 {
                         Circle().fill(foam).frame(width:14).offset(x:c.axes.x*88,y:-c.axes.y*88)
                     }
@@ -105,14 +110,19 @@ struct Main: View {
                 Image(systemName:"gyroscope").font(.largeTitle).foregroundStyle(sea)
                 VStack(alignment:.leading) {
                     Text("PALM").font(.title.bold())
-                    HStack { Circle().fill(c.live ? sea : .secondary).frame(width:7,height:7); Text(c.link).foregroundStyle(.secondary) }
+                    HStack {
+                        Circle().fill(c.live ? sea : .secondary).frame(width:7,height:7); Text(c.link).foregroundStyle(.secondary)
+                        if let level = c.battery {
+                            Label("\(level) %",systemImage:Battery.symbol(level)).foregroundStyle(.secondary).help("Battery level, as Triki reports it")
+                        }
+                    }
                 }
                 Spacer()
                 Picker("",selection:$c.editing) {
                     Text("Device").tag(false); Text("Apps").tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width:178).disabled(c.wizard != nil)
                 Button(c.paused ? "Resume":"Pause") { c.paused.toggle() }.disabled(!c.live || c.wizard != nil)
-                Button(c.active ? "Disconnect":"Connect") { if c.active { c.stop() } else { c.connect() } }
+                Button(c.active && !c.asleep ? (c.live ? "Disconnect":"Stop looking"):"Connect") { if c.active && !c.asleep { c.stop() } else { c.connect() } }
                     .buttonStyle(.borderedProminent).tint(sea)
             }.controlSize(.large)
             if c.editing { Editor(c:c) } else { HStack(alignment:.top,spacing:24) {
@@ -136,7 +146,7 @@ struct Main: View {
                         Text("One").tag("One"); Text("v6").tag("v6"); Text("PALM D").tag("PALM D"); Text("Other").tag("Другой")
                     }.pickerStyle(.segmented).disabled(c.wizard != nil)
                     if c.stone {
-                        Text("One calibration serves both hands. On the desk, hold the button and turn the stone to straighten it without zooming. In SolidCraft, Blender and SculptForge a click lifts the stone into your hand and the model turns with it; another click returns it to the desk. SculptForge ignores sideways lean. A hold opens the menu, on the desk and in the hand.")
+                        Text("One calibration serves both hands. On the desk, hold the button and turn the stone to straighten it without zooming. In SolidCraft, Blender and SculptForge a click lifts the stone into your hand and the model turns with it; another click returns it to the desk. Two taps on the stone lift it too, and set down and tapped twice it goes back. SculptForge ignores sideways lean. A hold opens the menu, on the desk and in the hand.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                     if let w = c.wizard {
@@ -177,6 +187,13 @@ struct Main: View {
                         }
                         Slider(value:$c.gain,in:0.25...2,step:0.05).tint(sea)
                         Button("Reset to 1 ×") { c.gain = 1 }.buttonStyle(.link)
+                        Divider()
+                        if c.stone {
+                            Toggle("Taps on the stone",isOn:Binding(get:{c.prefs.taps != false},set:{c.prefs.taps = $0}))
+                            Text("On the desk: two taps take the stone into your hand, three start or stop voice input.")
+                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        }
+                        Toggle("Sleep after 10 min idle",isOn:Binding(get:{c.prefs.sleeps != false},set:{c.prefs.sleeps = $0}))
                     }
                     Spacer(minLength:0)
                 }.frame(width:365).padding(.top,5)
@@ -185,8 +202,10 @@ struct Main: View {
             HStack {
                 Label(c.bridgeStatus,systemImage:"cube")
                 Spacer()
+                // In the window too: a crowded menu bar can hide PALM's icon.
+                Button(c.recording ? "Stop recording" : "Record taps") { if c.recording { c.endRecording() } else { c.recordTaps() } }.disabled(!c.live)
                 Button("Blender add-on") { c.showAddOn() }.help("For Blender: drag the file onto its window")
-                if c.prefs.voiceInput == .handy {
+                if c.prefs.voiceInput == .handy || c.prefs.voiceInput == .app {
                     Button("Handy") { NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications/Handy.app")) }
                 }
                 Button(c.trusted ? "Accessibility ✓":"Accessibility…") { askAccess() }

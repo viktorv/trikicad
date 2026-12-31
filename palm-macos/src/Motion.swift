@@ -32,6 +32,52 @@ struct Decoder {
     }
 }
 
+/// Triki's battery, read as the standard Bluetooth battery level: one byte, 0 to 100.
+/// Why PALM should let go of the Triki it holds and look for it again, if at all.
+enum Watchdog {
+    static func lapse(held:Bool,taken:Double,last:Double,now:Double)->String? {
+        guard held else { return nil } // looking for Triki has no time limit
+        if last == 0 { return now-taken > 18 ? "No data. Check the battery and close other drivers" : nil }
+        return now-last > 5 ? "Connection lost" : nil
+    }
+}
+/// Letting Triki sleep: after the stone has lain untouched PALM lets go of it. Triki goes on
+/// advertising for some minutes, so it is taken back only once it has been silent and speaks again,
+/// as it does when the button wakes it.
+struct Nap {
+    static let after = 600.0    // untouched this long, in seconds
+    static let silence = 15.0   // not heard this long, Triki is asleep
+    private(set) var asleep = false
+    private var stirred = 0.0, read = -1e9, heard = 0.0
+
+    /// One reading while connected. True when it is time to let go.
+    mutating func untouched(_ s:Sample,at t:Double)->Bool {
+        if t-read > 5 || s.held || magnitude(s.gyro) > 6 { stirred = t }
+        read = t
+        return t-stirred >= Self.after
+    }
+    mutating func sleep(at t:Double) { asleep = true; heard = t }
+    /// The user asked to connect.
+    mutating func wake() { asleep = false }
+    /// Triki was heard advertising. True if it should be connected to.
+    mutating func advertised(at t:Double)->Bool {
+        let quiet = t-heard > Self.silence
+        heard = t
+        if quiet { asleep = false }
+        return !asleep
+    }
+}
+enum Battery {
+    /// nil for what is not a level. A running Triki at zero is a service that measures nothing.
+    static func level(_ data: Data) -> Int? {
+        guard data.count == 1, let value = data.first, (1...100).contains(value) else { return nil }
+        return Int(value)
+    }
+    static func symbol(_ level: Int) -> String {
+        "battery."+(level > 87 ? "100" : level > 62 ? "75" : level > 37 ? "50" : level > 12 ? "25" : "0")+"percent"
+    }
+}
+
 struct Alignment: Codable {
     var normal: V
     var right: V

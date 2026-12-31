@@ -6,6 +6,14 @@ import ApplicationServices
 final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     @Published var editing = false; @Published var index = 0; @Published var choice = Context.desktop
     @Published var link = "Not connected"
+    /// PALM has let Triki go to sleep and waits for it to be woken.
+    @Published private(set) var asleep = false
+    private var nap = Nap()
+    /// Triki's battery in percent, if it says.
+    @Published var battery:Int?
+    /// The guided recording of the raw sensor, while it runs. No commands are sent meanwhile.
+    @Published private(set) var recording = false
+    private var recorder:Take?
     @Published var active = false
     @Published var live = false
     @Published var ready = false
@@ -64,7 +72,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private let output = CBUUID(string:"6e400002-b5a3-f393-e0a9-e50e24dcca9e")
     // Triki's green light. It stays dark while streaming unless the host switches it.
     private let lamp = CBUUID(string:"6e400004-b5a3-f393-e0a9-e50e24dcca9e")
-    private var started = 0.0, last = 0.0, lastUI = 0.0
+    private var taken = 0.0, last = 0.0, lastUI = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private var motion = Motion()
     private var decoder = Decoder()
@@ -96,12 +104,23 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     /// The menu has gone into a 3D Builds view, in Claude or a browser.
     private var view3D = false
     private var hold = Hold()
+    private var taps = Taps()
+    /// The taps the stone has just felt, for the card.
+    @Published private(set) var felt = 0
+    private var feltUntil = 0.0
     /// Holding the button to talk, and the send that follows.
     private var talk = Talk()
     private var talkApp: pid_t = -1
+    /// The voice input the dictation being held or sent goes through.
+    private var talkInput = VoiceInput.handy
     private var talkTimer: Timer?
     private let wheel = RingHUD()
     private var led:CBCharacteristic?
+    // The standard battery service. Control works without it.
+    private let power = CBUUID(string:"180F")
+    private let powerLevel = CBUUID(string:"2A19")
+    private var gauge:CBCharacteristic?
+    private var asked = 0.0
     private var lit = false
     private var timer: Timer?
     // The stone is mirror-symmetric, so both hands share one calibration.
@@ -114,11 +133,12 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         outputs.bridge.start()
         NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:nil,queue:.main) { [weak self] _ in
             self?.outputs.stopVoice()
-            if self?.talk.listening == true { _ = self?.outputs.handy() } // Handy must not go on listening
+            if let self, self.talk.listening { self.outputs.stopListening(self.talkInput,shortcut:self.prefs.ownKey) } // nothing must go on listening
         }
         wheel.over = { [weak self] item in self?.hover(item) }
         wheel.chosen = { [weak self] item in self?.point(item) }
         timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { [weak self] _ in self?.tick() }
+        connect() // PALM looks for Triki by itself
     }
     func load() {
         if let data = UserDefaults.standard.data(forKey:key),
@@ -136,7 +156,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         announce = true; dropout = Dropout()
         pid = -1; disarm()
         detail = ""
-        motion = Motion(); clutch = Clutch()
+        motion = Motion(); clutch = Clutch(); taps = Taps()
         // On a stone the calibrated flat stays neutral, even if a palm is leaning it right now.
         if stone, wizard == nil, let p = profile { motion.flat = p.normal; motion.reach = p.reach }
         ready = false; axes = .zero; spin = 0; degrees = 0; held = false
@@ -172,40 +192,107 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             } else { wizard = w }
         } catch { hint = error.localizedDescription }
     }
+    /// Looks for Triki until Disconnect, however often the link drops.
     func connect() {
-        active = true; started = now; link = "Checking Bluetooth…"
-        // In the background macOS may nap an app, and a stalled stream resets the zero.
-        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Reading the Triki sensor") }
+        active = true; link = "Checking Bluetooth…"; nap.wake(); asleep = false
         if let manager = central { centralManagerDidUpdateState(manager) }
         else { central = CBCentralManager(delegate:self,queue:.main) }
     }
+    /// Walks through taps, clicks and knocks and saves what the sensor said, to tell them apart.
+    func recordTaps() {
+        guard live, recorder == nil, wizard == nil else { return }
+        zero()
+        recorder = Take(); recording = true
+    }
+    private func capture(_ s:Sample,_ t:Double) {
+        guard let event = recorder?.add(s,at:t) else { return }
+        switch event {
+        case .ready(let i):
+            let step = Take.steps[i]
+            status = "Recording · next: "+step.title
+            hud.show("Next: "+step.title,step.hint,"hourglass",Take.lead)
+        case .go(let i):
+            let step = Take.steps[i]
+            status = "Recording · "+step.title
+            NSSound(named:"Tink")?.play()
+            hud.show(step.title,step.hint,"record.circle",step.seconds)
+        case .done:
+            NSSound(named:"Glass")?.play()
+            endRecording(); zero()
+        }
+    }
+    /// Also when stopped early: what was recorded is kept.
+    func endRecording() {
+        guard let take = recorder else { return }
+        recorder = nil; recording = false
+        let folder = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("PALM/recordings")
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyy-MM-dd-HHmmss"
+        let file = folder.appendingPathComponent("taps-"+stamp.string(from:Date())+".csv")
+        do {
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            try take.csv.write(to:file,atomically:true,encoding:.utf8)
+            detail = "Recording saved: "+file.lastPathComponent
+            hud.show("Recording saved",take.done ? "That is all, thank you" : "Stopped early, what was recorded is kept","checkmark.circle",5)
+        } catch {
+            detail = "Recording not saved: "+error.localizedDescription
+            hud.show("Recording not saved",error.localizedDescription,"exclamationmark.triangle",5)
+        }
+    }
     func stop(_ message: String = "Not connected") {
         active = false; central?.stopScan()
+        nap.wake(); asleep = false
+        release()
+        link = message; status = "Connect Triki and leave the "+thing+" still for a second."
+    }
+    /// The link dropped: lets go of Triki and looks for it again.
+    private func lose(_ message:String) {
+        release()
+        link = message+" · looking again…"; status = "Press the button if Triki is asleep."
+        DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in self?.search() }
+    }
+    private func search() {
+        guard active, peripheral == nil, let central, central.state == .poweredOn else { return }
+        // Asleep, every advertisement counts: a silence and then a call is Triki waking.
+        central.scanForPeripherals(withServices:nil,options:nap.asleep ? [CBCentralManagerScanOptionAllowDuplicatesKey:true] : nil)
+    }
+    /// Lets Triki sleep, to spare its battery.
+    private func doze() {
+        release()
+        nap.sleep(at:now); asleep = true
+        link = "Triki asleep · press the button to wake it"; status = "Press the button on the "+thing+" to wake it."
+        toast("Triki asleep","Press the button to wake it","moon.zzz")
+        search()
+    }
+    private func release() {
+        endRecording()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
         peripheral = nil; rx = nil; led = nil; lit = false; profile = nil; shown = nil
+        gauge = nil; battery = nil
         decoder = Decoder(); last = 0; live = false; cancel(); recenter(); view3D = false
-        link = message; detail = ""; target = ""; status = "Connect Triki and leave the "+thing+" still for a second."
+        detail = ""; target = ""
     }
     private func tick() {
         let check = AXIsProcessTrusted()
         if trusted != check { trusted = check; disarm() }
         if bridgeStatus != outputs.bridge.status { bridgeStatus = outputs.bridge.status }
         outputs.expireVoice()
+        if felt != 0 && now > feltUntil { felt = 0 }
         guard active else { return }
-        if last == 0 && now-started > 18 { stop("No data. Check the battery and close other drivers."); return }
-        if last > 0 && now-last > 5 { stop("Connection lost. Connect Triki again."); return }
+        if let why = Watchdog.lapse(held:peripheral != nil,taken:taken,last:last,now:now) { lose(why); return }
         if live && now-last > 0.35 { live = false; zero(); link = "Data stopped" }
+        if live, let gauge, now-asked > 300 { asked = now; peripheral?.readValue(for:gauge) }
     }
     func centralManagerDidUpdateState(_ central:CBCentralManager) {
         guard active else { return }
         switch central.state {
         case .poweredOn:
             guard peripheral == nil else { return }
-            started = now; link = "Looking for Triki…"
-            central.scanForPeripherals(withServices:nil)
-        case .poweredOff: stop("Turn on Bluetooth on the Mac")
+            link = "Looking for Triki…"; status = "Press the button if Triki is asleep."
+            search()
+        case .poweredOff: release(); link = "Turn on Bluetooth on the Mac" // the search resumes with Bluetooth
         case .unauthorized: stop("Allow Bluetooth in Privacy settings")
         case .unsupported: stop("Bluetooth LE is not available")
         default: link = "Waiting for Bluetooth…"
@@ -213,39 +300,56 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func centralManager(_ central:CBCentralManager,didDiscover p:CBPeripheral,advertisementData data:[String:Any],rssi RSSI:NSNumber) {
         guard active, peripheral == nil, [p.name,data[CBAdvertisementDataLocalNameKey] as? String].compactMap({$0}).contains(where:{$0.lowercased().hasPrefix("triki")}) else { return }
+        guard nap.advertised(at:now) else { return } // it was let go and has not slept yet
+        asleep = false
         central.stopScan(); peripheral = p; p.delegate = self
-        load(); started = now; link = "Connecting…"; central.connect(p)
+        load(); taken = now; link = "Connecting…"; central.connect(p)
+        // In the background macOS may nap an app, and a stalled stream resets the zero.
+        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Reading the Triki sensor") }
     }
     func centralManager(_ central:CBCentralManager,didConnect p:CBPeripheral) {
-        if p === peripheral { p.discoverServices([service]) }
+        if p === peripheral { p.discoverServices([service,power]) }
     }
     func centralManager(_ central:CBCentralManager,didFailToConnect p:CBPeripheral,error:Error?) {
-        if p === peripheral { stop("Could not connect") }
+        if p === peripheral { lose("Could not connect") }
     }
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral p:CBPeripheral,error:Error?) {
-        if p === peripheral { stop("Triki disconnected") }
+        if p === peripheral { lose("Triki disconnected") }
     }
     func peripheral(_ p:CBPeripheral,didDiscoverServices error:Error?) {
         guard p === peripheral else { return }
-        guard let s = p.services?.first(where:{$0.uuid == service}) else { stop("Triki service not found"); return }
+        guard let s = p.services?.first(where:{$0.uuid == service}) else { lose("Triki service not found"); return }
         p.discoverCharacteristics([input,output,lamp],for:s)
+        if let battery = p.services?.first(where:{$0.uuid == power}) { p.discoverCharacteristics([powerLevel],for:battery) }
     }
     func peripheral(_ p:CBPeripheral,didDiscoverCharacteristicsFor s:CBService,error:Error?) {
         guard p === peripheral else { return }
+        if s.uuid == power {
+            gauge = s.characteristics?.first(where:{$0.uuid == powerLevel})
+            guard let gauge else { return }
+            asked = now; p.readValue(for:gauge)
+            if gauge.properties.contains(.notify) { p.setNotifyValue(true,for:gauge) }
+            return
+        }
         rx = s.characteristics?.first(where:{$0.uuid == output})
         led = s.characteristics?.first(where:{$0.uuid == lamp}) // optional: control works without it
-        guard rx != nil, let tx = s.characteristics?.first(where:{$0.uuid == input}) else { stop("Sensor channels not found"); return }
+        guard rx != nil, let tx = s.characteristics?.first(where:{$0.uuid == input}) else { lose("Sensor channels not found"); return }
         p.setNotifyValue(true,for:tx)
     }
     func peripheral(_ p:CBPeripheral,didUpdateNotificationStateFor c:CBCharacteristic,error:Error?) {
-        guard p === peripheral else { return }
-        guard c.isNotifying, let rx else { stop("No Bluetooth notifications"); return }
+        guard p === peripheral, c.uuid == input else { return } // the battery's refusal stops nothing
+        guard c.isNotifying, let rx else { lose("No Bluetooth notifications"); return }
         p.writeValue(Data([0x20,0x10,0,0xD0,7,0x68,0,3]),for:rx,type:rx.properties.contains(.write) ? .withResponse : .withoutResponse)
     }
     func peripheral(_ p:CBPeripheral,didWriteValueFor c:CBCharacteristic,error:Error?) {
-        if p === peripheral && c.uuid == output && error != nil { stop("The sensor did not start") }
+        if p === peripheral && c.uuid == output && error != nil { lose("The sensor did not start") }
     }
     func peripheral(_ p:CBPeripheral,didUpdateValueFor c:CBCharacteristic,error:Error?) {
+        if p === peripheral && c.uuid == powerLevel {
+            guard let data = c.value, error == nil else { return }
+            battery = Battery.level(data)
+            return
+        }
         guard p === peripheral, c.uuid == input, let data = c.value, error == nil else { return }
         let frames = decoder.feed(data)
         guard !frames.isEmpty else { return }
@@ -257,7 +361,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         last = t
         for (i,s) in frames.enumerated() {
             if s.held != lit { light(s.held) }
-            process(s,t-step*Double(frames.count-i-1))
+            let at = t-step*Double(frames.count-i-1)
+            if recorder != nil { capture(s,at); continue } // the sensor as it comes
+            if nap.untouched(s,at:at) && prefs.sleeps != false && wizard == nil { doze(); return }
+            process(s,at)
         }
     }
     /// Commands go to this app: it has a profile and the chosen mode allows it.
@@ -296,7 +403,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             toast("Stone in hand",context == .builds ? "Keep the pointer on the model" : "The model turns with it","hand.raised")
         }
     }
-    private static let inHand = "Stone in hand · click to put it back, hold for the menu."
+    private static let inHand = "Stone in hand · click, or set it down and tap twice, to put it back. Hold for the menu."
     private func show(_ pose:Pose,_ t:Double) {
         if t-drawn > 0.04 { drawn = t; shown = pose }
     }
@@ -310,14 +417,26 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if wizard == nil, let nose = pose.resting(within:a.reach) { heading = nose }
         show(pose,t)
     }
+    /// Every reading goes to the tap detector, on the desk and in the hand.
+    private func hear(_ s:Sample) -> Int? {
+        let heard = taps.add(s,every:period)
+        guard stone, prefs.taps != false else { return nil }
+        if taps.felt > 0 {
+            if felt != taps.felt { felt = taps.felt }
+            feltUntil = now+2
+        }
+        return heard
+    }
     private func startTalk(app:pid_t,at t:Double) {
         guard let steps = talk.begin(at:t) else {
             toast("Still sending","Hold again in a moment","hourglass")
             return
         }
+        talkInput = prefs.voiceInput.resolved(in:bundle(app))
+        if trusted { Outputs.askForText(app) }
         if !steps.isEmpty {
-            let result = outputs.handy()
-            guard result == "Voice input toggled" else {
+            let result = talkInput != .handy && !trusted ? "Accessibility permission needed" : outputs.toggle(talkInput,shortcut:prefs.ownKey)
+            guard result.hasPrefix("Voice input") else {
                 talk = Talk(); detail = result
                 toast(result,"Hold to talk","exclamationmark.triangle")
                 return
@@ -331,14 +450,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func sendTalk() {
         announce = false; disarm() // the press was spent talking, so its release is no click
         pulse(.action)
-        toast("Sending","When Handy has typed it","paperplane")
+        toast("Sending","When the words are in","paperplane")
         watchTalk()
     }
     /// Stops listening without sending: what was said stays in the text field.
     private func cutTalk() {
         guard talk.recording else { return }
         talk.end(send:false,at:now)
-        toast("Not sent","Handy types it, you send it","exclamationmark.triangle")
+        toast("Not sent","The words stay, you send them","exclamationmark.triangle")
         watchTalk()
     }
     /// On its own clock, so a lost Triki cannot leave Handy listening or a message unsent.
@@ -347,9 +466,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         talkTimer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] _ in self?.tickTalk() }
     }
     private func tickTalk() {
-        // Only the count is read, never what is on the clipboard.
-        switch talk.tick(clipboard:NSPasteboard.general.changeCount,at:now) {
-        case .toggle: _ = outputs.handy()
+        // Only counts are read: how often the clipboard changed and how long the text in the field is.
+        let field = trusted && talk.pending ? Outputs.typed(talkApp) : nil
+        switch talk.tick(clipboard:NSPasteboard.general.changeCount,field:field,at:now) {
+        case .toggle: outputs.stopListening(talkInput,shortcut:prefs.ownKey)
         case .send:
             let problem:String? = !trusted ? "PALM needs Accessibility to press Return" :
                 NSWorkspace.shared.frontmostApplication?.processIdentifier != talkApp ? "You switched apps" : nil
@@ -361,7 +481,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 detail = "Dictation sent."
                 toast("Sent","Voice input","paperplane.fill")
             }
-        case .nothing: toast("Not sent","Handy typed nothing","exclamationmark.triangle")
+        case .nothing:
+            detail = "Not sent: PALM saw no words arrive."
+            toast("Not sent","No words seen, press Return yourself","exclamationmark.triangle")
         case nil: break
         }
         if !talk.pending { talkTimer?.invalidate(); talkTimer = nil }
@@ -373,13 +495,26 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             return
         }
         // Handy is told by command line; the other voice inputs need their keys pressed.
-        let allowed = trusted || action == .fit || (action == .dictate && prefs.voiceInput == .handy)
-        let result = allowed ? outputs.action(action,context:context,pid:app,voice:prefs.voiceInput) : "Accessibility permission needed"
+        let input = prefs.voiceInput.resolved(in:bundle(app))
+        let allowed = trusted || action == .fit || (action == .dictate && input == .handy)
+        // Claude Code sends by itself; elsewhere than in a chat, Return would do something else.
+        let sends = action == .dictate && context == .chat && input != .claudeCode && prefs.autoSend != false && trusted
+        if action == .dictate && trusted { Outputs.askForText(app) }
+        // What is there before a dictation stops, to know its words when they arrive.
+        let held = outputs.voice.listening, clipboard = NSPasteboard.general.changeCount
+        let field = sends ? Outputs.typed(app) : nil
+        let result = allowed ? outputs.action(action,context:context,pid:app,voice:input,shortcut:prefs.ownKey) : "Accessibility permission needed"
         if allowed && (result == action.title || result.hasPrefix("Voice input")) {pulse(.action)}
-        // Holding after a click goes on with what Handy is already hearing.
-        if result == "Voice input toggled" && prefs.talks(context) { talk.clicked(at:now) }
+        // Did this press end a dictation? Handy does not say, so its clicks are counted; a hold after a
+        // click also goes on with what Handy is already hearing.
+        let ended = input == .handy ? result == "Voice input toggled" && talk.clicked(at:now) : held && result == "Voice input off"
         detail = result == action.title ? "Last command: "+result : result
-        toast(result,context.title+" · "+tool.title,tool.icon)
+        if sends && ended {
+            talk.ended(clipboard:clipboard,field:field,at:now)
+            talkApp = app; talkInput = input
+            toast("Sending","When the words are in","paperplane")
+            watchTalk()
+        } else { toast(result,context.title+" · "+tool.title,tool.icon) }
     }
     private func openRing(_ tool:Tool,context:Context,app:pid_t,holding:Bool,at t:Double) {
         let view = Choice.view(in:context,app:bundle(app))
@@ -466,6 +601,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let context = flightContext, m = prefs.map(context)
         let tool = selected[context] ?? m.tools[0]
         let event = flight.update(s,period:period,at:t,speed:gain*m.speed)
+        // Set down and tapped twice, the stone goes back to the desk.
+        let back = hear(s) == 2 && radial == nil && !flight.landing
+        if back { flight.land() }
         if !stays { flight.land(); closeRing() } // after the update, so a click elsewhere cannot lift it again
         var picked:Choice?
         switch event {
@@ -498,7 +636,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if !flying && picked == nil && stays { selected[context] = nil }
             currentTool = flying ? "In hand" : "Landing"
             status = flying ? Self.inHand : "Put the stone on the desk and let go."
-            if let picked { toast(picked.title,"Put the stone on the desk",picked.icon) }
+            if back { toast("Stone on the desk","Tilting controls again","arrow.down.to.line") }
+            else if let picked { toast(picked.title,"Put the stone on the desk",picked.icon) }
             else { toast(flying ? "Stone in hand" : "Put the stone on the desk",flying ? "The model turns with it" : "Then tilting controls again",flying ? "hand.raised" : "arrow.down.to.line") }
         }
         show(flight.pose,t)
@@ -510,6 +649,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func process(_ s:Sample,_ t:Double) {
         if air != nil { fly(s,t); return }
         if talk.released(down:s.held,at:t) { sendTalk() }
+        // Heard on every reading; acted on further down, only where a command could be sent.
+        let tapped = hear(s)
         follow(s,t)
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
             // A single spoiled reading is skipped; control stops only when they keep coming.
@@ -596,6 +737,13 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             }
             if !arming.armed {return}
             status = "Control is on."
+        }
+        if let tapped {
+            announce = false
+            // Two taps lift the stone into the hand, three start or stop voice input.
+            if tapped == 3 { carryOut(.dictate,tool:tool,context:context,app:current) }
+            else if lifts(context), let a = profile { lift(a,context:context,app:current) }
+            disarm(); return
         }
         if reading.held { return }
         if let duration = reading.click {

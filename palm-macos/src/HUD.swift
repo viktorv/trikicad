@@ -28,19 +28,17 @@ private struct Pane<Outline:InsettableShape>:View {
         }
     }
 }
-struct Badge:View {
-    let title:String, text:String, icon:String
+/// The hint: a small pill, as macOS shows one for the input language and Handy while it listens.
+struct Pill:View {
+    let title:String, detail:String?, icon:String
     var body:some View {
-        HStack(spacing:14) {
-            Image(systemName:icon).font(.system(size:22,weight:.medium)).foregroundStyle(foam)
-                .frame(width:44,height:44).background(foam.opacity(0.13),in:Circle())
-            VStack(alignment:.leading,spacing:4) {
-                Text(title).font(.system(size:17,weight:.semibold)).foregroundStyle(.white)
-                Text(text).font(.system(size:12)).foregroundStyle(.white.opacity(0.78)).lineLimit(2)
-            }
-            Spacer(minLength:0)
-        }.padding(.horizontal,16).frame(width:355,height:84)
-        .background(Pane(outline:RoundedRectangle(cornerRadius:20,style:.circular)))
+        HStack(spacing:7) {
+            Image(systemName:icon).font(.system(size:13,weight:.semibold)).foregroundStyle(foam)
+            Text(title).font(.system(size:13,weight:.semibold)).foregroundStyle(.white)
+            if let detail { Text(detail).font(.system(size:12)).foregroundStyle(.white.opacity(0.75)) }
+        }.lineLimit(1).padding(.horizontal,14).frame(height:32)
+        .background(Pane(outline:Capsule()))
+        .fixedSize()
     }
 }
 final class HUD {
@@ -50,16 +48,17 @@ final class HUD {
         let pos = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where:{$0.frame.contains(pos)}) ?? NSScreen.main else {return}
         let area = screen.visibleFrame
-        let p = panel ?? NSPanel(contentRect:NSRect(x:0,y:0,width:355,height:84),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        let pill = NSHostingView(rootView:Pill(title:title,detail:Hint.detail(text,icon:icon),icon:icon))
+        let size = pill.fittingSize
+        let p = panel ?? NSPanel(contentRect:NSRect(origin:.zero,size:size),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel = p
         p.isOpaque = false; p.backgroundColor = .clear; p.level = .floating
         p.ignoresMouseEvents = true; p.hidesOnDeactivate = false; p.hasShadow = false
         p.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
-        let size = NSSize(width:355,height:84)
-        p.contentView = frosted(NSHostingView(rootView:Badge(title:title,text:text,icon:icon)),glass:NSRect(origin:.zero,size:size),radius:20,size:size)
-        let x = pos.x+385 > area.maxX ? pos.x-378 : pos.x+23
-        let y = pos.y-108 < area.minY ? pos.y+22 : pos.y-103
-        p.setFrameOrigin(NSPoint(x:max(area.minX+6,min(x,area.maxX-361)),y:max(area.minY+6,min(y,area.maxY-90))))
+        p.setContentSize(size)
+        p.contentView = frosted(pill,glass:NSRect(origin:.zero,size:size),radius:size.height/2,size:size)
+        // Low in the middle of the screen, above where Handy shows its own.
+        p.setFrameOrigin(NSPoint(x:area.midX-size.width/2,y:area.minY+64))
         p.orderFrontRegardless()
         hide?.cancel()
         let work = DispatchWorkItem { [weak p] in p?.orderOut(nil) }
