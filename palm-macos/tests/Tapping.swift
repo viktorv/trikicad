@@ -41,6 +41,18 @@ func tapTests() throws {
         for s in stream { if let n = taps.add(s) { heard.append(n) } }
         return heard
     }
+    // The card counts each tap as it is taken for one; a knock is never counted.
+    func felt(_ blows:[[Sample]])->[Int] {
+        var taps = Taps(), seen = [Int](), last = 0
+        for s in Array(repeating:still,count:104)+blows.flatMap({ $0+Array(repeating:still,count:30-$0.count) })+Array(repeating:still,count:104) {
+            _ = taps.add(s)
+            if taps.felt != last && taps.felt > 0 { seen.append(taps.felt) }
+            last = taps.felt
+        }
+        return seen
+    }
+    precondition(felt([tap]) == [1] && felt([tap,tap,tap]) == [1,2,3],"\(felt([tap,tap,tap]))")
+    precondition(felt([knock]) == [])
     precondition(hear([(0,ringing)]) == [3],"a long ring is not a fourth tap: \(hear([(0,ringing)]))")
     precondition(hear([(0,tap),(0.34,tap)]) == [2],"\(hear([(0,tap),(0.34,tap)]))")
     precondition(hear([(0,soft),(0.34,soft)]) == [2],"a soft pair")

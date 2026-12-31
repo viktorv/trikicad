@@ -105,9 +105,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var view3D = false
     private var hold = Hold()
     private var taps = Taps()
+    /// The taps the stone has just felt, for the card.
+    @Published private(set) var felt = 0
+    private var feltUntil = 0.0
     /// Holding the button to talk, and the send that follows.
     private var talk = Talk()
     private var talkApp: pid_t = -1
+    /// The voice input the dictation being held or sent goes through.
+    private var talkInput = VoiceInput.handy
     private var talkTimer: Timer?
     private let wheel = RingHUD()
     private var led:CBCharacteristic?
@@ -128,7 +133,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         outputs.bridge.start()
         NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:nil,queue:.main) { [weak self] _ in
             self?.outputs.stopVoice()
-            if self?.talk.listening == true { _ = self?.outputs.handy() } // Handy must not go on listening
+            if let self, self.talk.listening { self.outputs.stopListening(self.talkInput,key:self.prefs.ownKey) } // nothing must go on listening
         }
         wheel.over = { [weak self] item in self?.hover(item) }
         wheel.chosen = { [weak self] item in self?.point(item) }
@@ -274,6 +279,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if trusted != check { trusted = check; disarm() }
         if bridgeStatus != outputs.bridge.status { bridgeStatus = outputs.bridge.status }
         outputs.expireVoice()
+        if felt != 0 && now > feltUntil { felt = 0 }
         guard active else { return }
         if let why = Watchdog.lapse(held:peripheral != nil,taken:taken,last:last,now:now) { lose(why); return }
         if live && now-last > 0.35 { live = false; zero(); link = "Data stopped" }
@@ -397,7 +403,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             toast("Stone in hand",context == .builds ? "Keep the pointer on the model" : "The model turns with it","hand.raised")
         }
     }
-    private static let inHand = "Stone in hand · click to put it back, hold for the menu."
+    private static let inHand = "Stone in hand · click, or set it down and tap twice, to put it back. Hold for the menu."
     private func show(_ pose:Pose,_ t:Double) {
         if t-drawn > 0.04 { drawn = t; shown = pose }
     }
@@ -411,14 +417,26 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if wizard == nil, let nose = pose.resting(within:a.reach) { heading = nose }
         show(pose,t)
     }
+    /// Every reading goes to the tap detector, on the desk and in the hand.
+    private func hear(_ s:Sample) -> Int? {
+        let heard = taps.add(s,every:period)
+        guard stone, prefs.taps != false else { return nil }
+        if taps.felt > 0 {
+            if felt != taps.felt { felt = taps.felt }
+            feltUntil = now+2
+        }
+        return heard
+    }
     private func startTalk(app:pid_t,at t:Double) {
         guard let steps = talk.begin(at:t) else {
             toast("Still sending","Hold again in a moment","hourglass")
             return
         }
+        talkInput = prefs.voiceInput.resolved(in:bundle(app))
+        if trusted { Outputs.askForText(app) }
         if !steps.isEmpty {
-            let result = outputs.handy()
-            guard result == "Voice input toggled" else {
+            let result = talkInput != .handy && !trusted ? "Accessibility permission needed" : outputs.toggle(talkInput,key:prefs.ownKey)
+            guard result.hasPrefix("Voice input") else {
                 talk = Talk(); detail = result
                 toast(result,"Hold to talk","exclamationmark.triangle")
                 return
@@ -432,14 +450,14 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private func sendTalk() {
         announce = false; disarm() // the press was spent talking, so its release is no click
         pulse(.action)
-        toast("Sending","When Handy has typed it","paperplane")
+        toast("Sending","When the words are in","paperplane")
         watchTalk()
     }
     /// Stops listening without sending: what was said stays in the text field.
     private func cutTalk() {
         guard talk.recording else { return }
         talk.end(send:false,at:now)
-        toast("Not sent","Handy types it, you send it","exclamationmark.triangle")
+        toast("Not sent","The words stay, you send them","exclamationmark.triangle")
         watchTalk()
     }
     /// On its own clock, so a lost Triki cannot leave Handy listening or a message unsent.
@@ -448,9 +466,10 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         talkTimer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] _ in self?.tickTalk() }
     }
     private func tickTalk() {
-        // Only the count is read, never what is on the clipboard.
-        switch talk.tick(clipboard:NSPasteboard.general.changeCount,at:now) {
-        case .toggle: _ = outputs.handy()
+        // Only counts are read: how often the clipboard changed and how long the text in the field is.
+        let field = trusted && talk.pending ? Outputs.typed(talkApp) : nil
+        switch talk.tick(clipboard:NSPasteboard.general.changeCount,field:field,at:now) {
+        case .toggle: outputs.stopListening(talkInput,key:prefs.ownKey)
         case .send:
             let problem:String? = !trusted ? "PALM needs Accessibility to press Return" :
                 NSWorkspace.shared.frontmostApplication?.processIdentifier != talkApp ? "You switched apps" : nil
@@ -462,7 +481,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 detail = "Dictation sent."
                 toast("Sent","Voice input","paperplane.fill")
             }
-        case .nothing: toast("Not sent","Handy typed nothing","exclamationmark.triangle")
+        case .nothing:
+            detail = "Not sent: PALM saw no words arrive."
+            toast("Not sent","No words seen, press Return yourself","exclamationmark.triangle")
         case nil: break
         }
         if !talk.pending { talkTimer?.invalidate(); talkTimer = nil }
@@ -474,13 +495,26 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             return
         }
         // Handy is told by command line; the other voice inputs need their keys pressed.
-        let allowed = trusted || action == .fit || (action == .dictate && prefs.voiceInput == .handy)
-        let result = allowed ? outputs.action(action,context:context,pid:app,voice:prefs.voiceInput) : "Accessibility permission needed"
+        let input = prefs.voiceInput.resolved(in:bundle(app))
+        let allowed = trusted || action == .fit || (action == .dictate && input == .handy)
+        // Claude Code sends by itself; elsewhere than in a chat, Return would do something else.
+        let sends = action == .dictate && context == .chat && input != .claudeCode && prefs.autoSend != false && trusted
+        if action == .dictate && trusted { Outputs.askForText(app) }
+        // What is there before a dictation stops, to know its words when they arrive.
+        let held = outputs.voice.listening, clipboard = NSPasteboard.general.changeCount
+        let field = sends ? Outputs.typed(app) : nil
+        let result = allowed ? outputs.action(action,context:context,pid:app,voice:input,key:prefs.ownKey) : "Accessibility permission needed"
         if allowed && (result == action.title || result.hasPrefix("Voice input")) {pulse(.action)}
-        // Holding after a click goes on with what Handy is already hearing.
-        if result == "Voice input toggled" && prefs.talks(context) { talk.clicked(at:now) }
+        // Did this press end a dictation? Handy does not say, so its clicks are counted; a hold after a
+        // click also goes on with what Handy is already hearing.
+        let ended = input == .handy ? result == "Voice input toggled" && talk.clicked(at:now) : held && result == "Voice input off"
         detail = result == action.title ? "Last command: "+result : result
-        toast(result,context.title+" · "+tool.title,tool.icon)
+        if sends && ended {
+            talk.ended(clipboard:clipboard,field:field,at:now)
+            talkApp = app; talkInput = input
+            toast("Sending","When the words are in","paperplane")
+            watchTalk()
+        } else { toast(result,context.title+" · "+tool.title,tool.icon) }
     }
     private func openRing(_ tool:Tool,context:Context,app:pid_t,holding:Bool,at t:Double) {
         let view = Choice.view(in:context,app:bundle(app))
@@ -567,6 +601,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         let context = flightContext, m = prefs.map(context)
         let tool = selected[context] ?? m.tools[0]
         let event = flight.update(s,period:period,at:t,speed:gain*m.speed)
+        // Set down and tapped twice, the stone goes back to the desk.
+        let back = hear(s) == 2 && radial == nil && !flight.landing
+        if back { flight.land() }
         if !stays { flight.land(); closeRing() } // after the update, so a click elsewhere cannot lift it again
         var picked:Choice?
         switch event {
@@ -599,7 +636,8 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             if !flying && picked == nil && stays { selected[context] = nil }
             currentTool = flying ? "In hand" : "Landing"
             status = flying ? Self.inHand : "Put the stone on the desk and let go."
-            if let picked { toast(picked.title,"Put the stone on the desk",picked.icon) }
+            if back { toast("Stone on the desk","Tilting controls again","arrow.down.to.line") }
+            else if let picked { toast(picked.title,"Put the stone on the desk",picked.icon) }
             else { toast(flying ? "Stone in hand" : "Put the stone on the desk",flying ? "The model turns with it" : "Then tilting controls again",flying ? "hand.raised" : "arrow.down.to.line") }
         }
         show(flight.pose,t)
@@ -612,7 +650,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if air != nil { fly(s,t); return }
         if talk.released(down:s.held,at:t) { sendTalk() }
         // Heard on every reading; acted on further down, only where a command could be sent.
-        let heard = taps.add(s,every:period), tapped = stone && prefs.taps != false ? heard : nil
+        let tapped = hear(s)
         follow(s,t)
         guard let reading = motion.update(s,at:t), let n = motion.normal else {
             // A single spoiled reading is skipped; control stops only when they keep coming.
@@ -676,7 +714,6 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             cutTalk() // last, so its note is the one that stays
         }
         if radial != nil {
-            if tapped == 2 { announce = false; closeRing(); return }
             // Turning a held stone sets it straight, so it is not a menu gesture. Nor is talking.
             if setStraight || (reading.held && abs(clutch.turned) > 8) || (talks && longPress) { closeRing() }
             else { steer(reading,vector,t); return }
@@ -703,9 +740,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
         if let tapped {
             announce = false
-            // Two taps open the menu, three start or stop voice input.
-            if tapped == 2 { openRing(tool,context:context,app:current,holding:false,at:t) }
-            else { carryOut(.dictate,tool:tool,context:context,app:current) }
+            // Two taps lift the stone into the hand, three start or stop voice input.
+            if tapped == 3 { carryOut(.dictate,tool:tool,context:context,app:current) }
+            else if lifts(context), let a = profile { lift(a,context:context,app:current) }
             disarm(); return
         }
         if reading.held { return }

@@ -11,6 +11,8 @@ struct Taps {
     private var pressed = -10.0, loud = -10.0 // the last time the button was down, and the last jolt
     private struct Group { var count:Int, onset:Double, turned:Double; let before:V }
     private var group:Group?
+    /// The taps taken so far in the group being heard, for showing; 0 between groups.
+    private(set) var felt = 0
 
     /// One reading as it came from the sensor. Returns 2 or 3 once such a group of taps has ended.
     mutating func add(_ s:Sample,every period:Double = 1.0/104)->Int? {
@@ -27,14 +29,16 @@ struct Taps {
         if jolt < 0.03 && spin < 5 { still = s.acceleration }
 
         guard var g = group else {
+            felt = 0
             if jolt > 0.08, rested, t-pressed >= 0.3, let still { group = Group(count:1,onset:t,turned:spin,before:still) }
             return nil
         }
         group = nil
-        if spin > 60 || t-pressed < 0.3 { return nil }
+        if spin > 60 || t-pressed < 0.3 { felt = 0; return nil }
         // A tap rings for up to a quarter of a second, so another one begins only after a lull.
         if t-g.onset <= 0.15 { g.turned = max(g.turned,spin) }
-        else if g.turned < 5 { return nil }
+        else if g.turned < 5 { felt = 0; return nil }
+        else { felt = g.count }
         if jolt > 0.08 && fresh && t-g.onset > 0.18 { g.count += 1; g.onset = t; g.turned = spin }
         else if t-g.onset >= 0.5 {
             let same = angle(simd_normalize(s.acceleration),simd_normalize(g.before)) < 5
