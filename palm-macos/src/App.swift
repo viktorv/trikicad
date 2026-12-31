@@ -190,6 +190,8 @@ struct Main: View {
             HStack {
                 Label(c.bridgeStatus,systemImage:"cube")
                 Spacer()
+                // In the window too: a crowded menu bar can hide PALM's icon.
+                Button(c.recording ? "Stop recording" : "Record taps") { if c.recording { c.endRecording() } else { c.recordTaps() } }.disabled(!c.live)
                 Button("Blender add-on") { c.showAddOn() }.help("For Blender: drag the file onto its window")
                 if c.prefs.voiceInput == .handy {
                     Button("Handy") { NSWorkspace.shared.open(URL(fileURLWithPath:"/Applications/Handy.app")) }
