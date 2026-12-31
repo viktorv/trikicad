@@ -69,7 +69,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private let output = CBUUID(string:"6e400002-b5a3-f393-e0a9-e50e24dcca9e")
     // Triki's green light. It stays dark while streaming unless the host switches it.
     private let lamp = CBUUID(string:"6e400004-b5a3-f393-e0a9-e50e24dcca9e")
-    private var started = 0.0, last = 0.0, lastUI = 0.0
+    private var taken = 0.0, last = 0.0, lastUI = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private var motion = Motion()
     private var decoder = Decoder()
@@ -129,6 +129,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         wheel.over = { [weak self] item in self?.hover(item) }
         wheel.chosen = { [weak self] item in self?.point(item) }
         timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { [weak self] _ in self?.tick() }
+        connect() // PALM looks for Triki by itself
     }
     func load() {
         if let data = UserDefaults.standard.data(forKey:key),
@@ -182,10 +183,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             } else { wizard = w }
         } catch { hint = error.localizedDescription }
     }
+    /// Looks for Triki until Disconnect, however often the link drops.
     func connect() {
-        active = true; started = now; link = "Checking Bluetooth…"
-        // In the background macOS may nap an app, and a stalled stream resets the zero.
-        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Reading the Triki sensor") }
+        active = true; link = "Checking Bluetooth…"
         if let manager = central { centralManagerDidUpdateState(manager) }
         else { central = CBCentralManager(delegate:self,queue:.main) }
     }
@@ -231,15 +231,29 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
     }
     func stop(_ message: String = "Not connected") {
-        endRecording()
         active = false; central?.stopScan()
+        release()
+        link = message; status = "Connect Triki and leave the "+thing+" still for a second."
+    }
+    /// The link dropped: lets go of Triki and looks for it again.
+    private func lose(_ message:String) {
+        release()
+        link = message+" · looking again…"; status = "Press the button if Triki is asleep."
+        DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in self?.search() }
+    }
+    private func search() {
+        guard active, peripheral == nil, let central, central.state == .poweredOn else { return }
+        central.scanForPeripherals(withServices:nil)
+    }
+    private func release() {
+        endRecording()
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         if let p = peripheral { p.delegate = nil; central?.cancelPeripheralConnection(p) }
         peripheral = nil; rx = nil; led = nil; lit = false; profile = nil; shown = nil
         gauge = nil; battery = nil
         decoder = Decoder(); last = 0; live = false; cancel(); recenter(); view3D = false
-        link = message; detail = ""; target = ""; status = "Connect Triki and leave the "+thing+" still for a second."
+        detail = ""; target = ""
     }
     private func tick() {
         let check = AXIsProcessTrusted()
@@ -247,8 +261,7 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         if bridgeStatus != outputs.bridge.status { bridgeStatus = outputs.bridge.status }
         outputs.expireVoice()
         guard active else { return }
-        if last == 0 && now-started > 18 { stop("No data. Check the battery and close other drivers."); return }
-        if last > 0 && now-last > 5 { stop("Connection lost. Connect Triki again."); return }
+        if let why = Watchdog.lapse(held:peripheral != nil,taken:taken,last:last,now:now) { lose(why); return }
         if live && now-last > 0.35 { live = false; zero(); link = "Data stopped" }
         if live, let gauge, now-asked > 300 { asked = now; peripheral?.readValue(for:gauge) }
     }
@@ -257,9 +270,9 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         switch central.state {
         case .poweredOn:
             guard peripheral == nil else { return }
-            started = now; link = "Looking for Triki…"
-            central.scanForPeripherals(withServices:nil)
-        case .poweredOff: stop("Turn on Bluetooth on the Mac")
+            link = "Looking for Triki…"; status = "Press the button if Triki is asleep."
+            search()
+        case .poweredOff: release(); link = "Turn on Bluetooth on the Mac" // the search resumes with Bluetooth
         case .unauthorized: stop("Allow Bluetooth in Privacy settings")
         case .unsupported: stop("Bluetooth LE is not available")
         default: link = "Waiting for Bluetooth…"
@@ -268,20 +281,22 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func centralManager(_ central:CBCentralManager,didDiscover p:CBPeripheral,advertisementData data:[String:Any],rssi RSSI:NSNumber) {
         guard active, peripheral == nil, [p.name,data[CBAdvertisementDataLocalNameKey] as? String].compactMap({$0}).contains(where:{$0.lowercased().hasPrefix("triki")}) else { return }
         central.stopScan(); peripheral = p; p.delegate = self
-        load(); started = now; link = "Connecting…"; central.connect(p)
+        load(); taken = now; link = "Connecting…"; central.connect(p)
+        // In the background macOS may nap an app, and a stalled stream resets the zero.
+        if activity == nil { activity = ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,reason:"Reading the Triki sensor") }
     }
     func centralManager(_ central:CBCentralManager,didConnect p:CBPeripheral) {
         if p === peripheral { p.discoverServices([service,power]) }
     }
     func centralManager(_ central:CBCentralManager,didFailToConnect p:CBPeripheral,error:Error?) {
-        if p === peripheral { stop("Could not connect") }
+        if p === peripheral { lose("Could not connect") }
     }
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral p:CBPeripheral,error:Error?) {
-        if p === peripheral { stop("Triki disconnected") }
+        if p === peripheral { lose("Triki disconnected") }
     }
     func peripheral(_ p:CBPeripheral,didDiscoverServices error:Error?) {
         guard p === peripheral else { return }
-        guard let s = p.services?.first(where:{$0.uuid == service}) else { stop("Triki service not found"); return }
+        guard let s = p.services?.first(where:{$0.uuid == service}) else { lose("Triki service not found"); return }
         p.discoverCharacteristics([input,output,lamp],for:s)
         if let battery = p.services?.first(where:{$0.uuid == power}) { p.discoverCharacteristics([powerLevel],for:battery) }
     }
@@ -296,16 +311,16 @@ final class Controller: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         }
         rx = s.characteristics?.first(where:{$0.uuid == output})
         led = s.characteristics?.first(where:{$0.uuid == lamp}) // optional: control works without it
-        guard rx != nil, let tx = s.characteristics?.first(where:{$0.uuid == input}) else { stop("Sensor channels not found"); return }
+        guard rx != nil, let tx = s.characteristics?.first(where:{$0.uuid == input}) else { lose("Sensor channels not found"); return }
         p.setNotifyValue(true,for:tx)
     }
     func peripheral(_ p:CBPeripheral,didUpdateNotificationStateFor c:CBCharacteristic,error:Error?) {
         guard p === peripheral, c.uuid == input else { return } // the battery's refusal stops nothing
-        guard c.isNotifying, let rx else { stop("No Bluetooth notifications"); return }
+        guard c.isNotifying, let rx else { lose("No Bluetooth notifications"); return }
         p.writeValue(Data([0x20,0x10,0,0xD0,7,0x68,0,3]),for:rx,type:rx.properties.contains(.write) ? .withResponse : .withoutResponse)
     }
     func peripheral(_ p:CBPeripheral,didWriteValueFor c:CBCharacteristic,error:Error?) {
-        if p === peripheral && c.uuid == output && error != nil { stop("The sensor did not start") }
+        if p === peripheral && c.uuid == output && error != nil { lose("The sensor did not start") }
     }
     func peripheral(_ p:CBPeripheral,didUpdateValueFor c:CBCharacteristic,error:Error?) {
         if p === peripheral && c.uuid == powerLevel {

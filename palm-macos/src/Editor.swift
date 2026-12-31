@@ -116,7 +116,7 @@ struct Tray: View {
         Text(c.paused ? "Paused" : c.live ? c.currentTool : "PALM")
         Button("Open PALM") {openWindow(id:"main"); NSApp.activate(ignoringOtherApps:true)}
         Button(c.paused ? "Resume":"Pause") {c.paused.toggle()}
-        Button(c.active ? "Disconnect":"Connect") {if c.active {c.stop()} else {c.connect()}}
+        Button(c.active ? (c.live ? "Disconnect":"Stop looking"):"Connect") {if c.active {c.stop()} else {c.connect()}}
         Divider()
         Button("Quit PALM") {c.stop(); NSApp.terminate(nil)}
     }

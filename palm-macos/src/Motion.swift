@@ -33,6 +33,14 @@ struct Decoder {
 }
 
 /// Triki's battery, read as the standard Bluetooth battery level: one byte, 0 to 100.
+/// Why PALM should let go of the Triki it holds and look for it again, if at all.
+enum Watchdog {
+    static func lapse(held:Bool,taken:Double,last:Double,now:Double)->String? {
+        guard held else { return nil } // looking for Triki has no time limit
+        if last == 0 { return now-taken > 18 ? "No data. Check the battery and close other drivers" : nil }
+        return now-last > 5 ? "Connection lost" : nil
+    }
+}
 enum Battery {
     /// nil for what is not a level. A running Triki at zero is a service that measures nothing.
     static func level(_ data: Data) -> Int? {

@@ -27,7 +27,7 @@ bash build.sh
 open PALM.app
 ```
 
-Press Connect, then calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting “Agents through MCP”. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
+PALM looks for Triki by itself when it opens and after the link drops (press the button if Triki is asleep); Disconnect stops that until you press Connect. Calibrate at rest, right tilt, forward tilt and clockwise twist. SolidCraft requires its navigation bridge on port 8765, and for the exact view of a stone in the hand the setting “Agents through MCP”. Other system input modes require Accessibility permission. The app is locally ad-hoc signed.
 
 ## Blender
 

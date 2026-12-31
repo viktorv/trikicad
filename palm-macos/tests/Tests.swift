@@ -77,6 +77,10 @@ import simd
         // The hint stays a small pill: its second line shows only where there is something to do or read.
         precondition(Hint.detail("Chat apps · Tilt sets the cursor speed",icon:"cursorarrow") == nil && Hint.detail("Let go to send",icon:"mic") == nil)
         precondition(["exclamationmark.triangle","scope","hourglass","record.circle","checkmark.circle"].allSatisfy { Hint.detail("Why",icon:$0) == "Why" })
+        // While PALM looks for Triki it looks for as long as it takes; a Triki it holds is dropped when silent.
+        precondition(Watchdog.lapse(held:false,taken:0,last:0,now:9999) == nil)
+        precondition(Watchdog.lapse(held:true,taken:100,last:0,now:117) == nil && Watchdog.lapse(held:true,taken:100,last:0,now:119) != nil)
+        precondition(Watchdog.lapse(held:true,taken:100,last:200,now:204) == nil && Watchdog.lapse(held:true,taken:100,last:200,now:206) != nil)
         // Triki's battery is shown only when it answers with a level.
         precondition(Battery.level(Data([87])) == 87 && Battery.level(Data([100])) == 100 && Battery.level(Data([1])) == 1)
         precondition([Data(),Data([0]),Data([101]),Data([255]),Data([50,0])].allSatisfy { Battery.level($0) == nil },"not a level")
