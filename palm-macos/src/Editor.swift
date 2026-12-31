@@ -21,7 +21,7 @@ struct Editor:View {
                     }.buttonStyle(.plain)
                 }
                 Divider()
-                Toggle("Hints at the cursor",isOn:$c.prefs.hud)
+                Toggle("Hints on screen",isOn:$c.prefs.hud)
                 HStack {Slider(value:$c.prefs.dwell,in:0.6...3,step:0.1);Text(String(format:"%.1f s",c.prefs.dwell))}
                 Text("Dead zone · "+String(format:"%.1f°",c.prefs.dead)).font(.callout)
                 Slider(value:$c.prefs.dead,in:0.5...4,step:0.25)

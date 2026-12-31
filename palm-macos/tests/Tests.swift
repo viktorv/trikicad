@@ -74,6 +74,9 @@ import simd
         let frames = (0..<50).map { _ in jog.frames(rate:40,dt:0.02,sensitivity:1) }.reduce(0,+)
         precondition(frames == 10)
         precondition(Mode.forApp("com.lemon.lvoverseas") == .edit && Mode.forApp("com.openai.codex") == .chat && Mode.forApp("com.apple.Finder") == .monitor)
+        // The hint stays a small pill: its second line shows only where there is something to do or read.
+        precondition(Hint.detail("Chat apps · Tilt sets the cursor speed",icon:"cursorarrow") == nil && Hint.detail("Let go to send",icon:"mic") == nil)
+        precondition(["exclamationmark.triangle","scope","hourglass","record.circle","checkmark.circle"].allSatisfy { Hint.detail("Why",icon:$0) == "Why" })
         // Triki's battery is shown only when it answers with a level.
         precondition(Battery.level(Data([87])) == 87 && Battery.level(Data([100])) == 100 && Battery.level(Data([1])) == 1)
         precondition([Data(),Data([0]),Data([101]),Data([255]),Data([50,0])].allSatisfy { Battery.level($0) == nil },"not a level")

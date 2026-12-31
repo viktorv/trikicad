@@ -296,6 +296,13 @@ struct Ring {
         pick = (Int((turns*Double(count)).rounded())+count) % count
     }
 }
+/// What the hint on screen says besides its title.
+enum Hint {
+    /// Kept only for a problem, a wait or an instruction; otherwise the hint stays a small pill.
+    static func detail(_ text:String,icon:String)->String? {
+        ["exclamationmark.triangle","scope","hourglass","record.circle","checkmark.circle"].contains(icon) ? text : nil
+    }
+}
 /// A button held still: true once, when it has been down this long.
 struct Hold {
     private var since:Double?, spent = false
